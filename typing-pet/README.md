@@ -42,7 +42,7 @@ scripts/installer.sh
 
 `scripts/bundle.sh` 옵션: `--make-cert`, `--install`, `--debug` (디버그 빌드, `target/bundle-debug/`), `--universal` (Apple Silicon + Intel).
 
-처음 실행하면 입력 모니터링 권한을 요청한다. 권한이 없으면 메뉴바에 경고 항목이 뜨고, 권한이 생기면 자동으로 입력 감지를 시작한다.
+처음 실행하면 입력 모니터링 권한을 요청한다. 권한이 없으면 캐릭터 위에 안내문이, 메뉴바에 경고 항목이 뜬다. 안내문을 누르면 시스템 설정의 입력 모니터링 화면이 열리고 안내문은 닫힌다. 권한이 생기면 자동으로 입력 감지를 시작한다.
 .app 으로 실행하면 로그는 `~/Library/Logs/typing-pet.log` 에 남는다.
 
 ## 사용법

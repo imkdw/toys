@@ -133,6 +133,10 @@ struct App {
     bench_until: Option<Instant>,
     /// 크기 조절 틀 (메뉴의 "크기 조절").
     crop: Option<Crop>,
+    /// 입력 모니터링 권한 안내문이 캐릭터 위에 떠 있다 (창 전체가 클릭을 받는다).
+    notice: bool,
+    /// 안내문을 눌러서 닫았다. 이번 실행에서는 다시 띄우지 않는다 (메뉴바 경고는 남는다).
+    notice_dismissed: bool,
 }
 
 impl App {
@@ -173,6 +177,8 @@ impl App {
             frames: 0,
             settle_at: None,
             crop: None,
+            notice: false,
+            notice_dismissed: false,
             bench_until: std::env::var("TYPING_PET_BENCH")
                 .ok()
                 .and_then(|v| v.parse::<f64>().ok())
@@ -189,6 +195,7 @@ impl App {
             if let Some(t) = &mut self.tray {
                 t.set_permission_warning(true);
             }
+            self.set_notice(true);
             return;
         }
         let proxy = self.proxy.clone();
@@ -217,6 +224,29 @@ impl App {
         if let Some(t) = &mut self.tray {
             t.set_permission_warning(!self.tap_ok);
         }
+        self.set_notice(!self.tap_ok);
+    }
+
+    /// 입력 모니터링 권한 안내문 켜기/끄기. 권한이 없으면 커서 위치도 받지 못해 캐릭터를 누를 수 없으므로,
+    /// 안내문이 떠 있는 동안은 창 전체가 클릭을 받고 누르면 시스템 설정을 연다.
+    fn set_notice(&mut self, on: bool) {
+        let on = on && !self.notice_dismissed;
+        if on != self.notice {
+            self.notice = on;
+            self.apply_notice();
+        }
+    }
+
+    /// 안내문 상태를 창과 렌더러에 반영한다 (창을 만든 직후, 크기 조절 틀을 끈 뒤, 화면 배율이 바뀐 뒤에도 부른다).
+    fn apply_notice(&mut self) {
+        let Some(w) = self.window.clone() else { return };
+        if let Some(g) = &mut self.gpu {
+            g.renderer.set_notice(self.notice.then_some(w.scale_factor() as f32));
+        }
+        if self.crop.is_none() {
+            let _ = w.set_cursor_hittest(self.notice || self.hover);
+        }
+        self.request_redraw();
     }
 
     /// 캐릭터 위에 더하는 키 말풍선 띠 높이 (pt). 입력 키 보기가 꺼져 있으면 0.
@@ -256,6 +286,10 @@ impl App {
             }
         }
         self.window = Some(window);
+        // 창을 만들기 전에 권한이 없다고 판정됐으면 여기서 안내문을 띄운다
+        if self.notice {
+            self.apply_notice();
+        }
     }
 
     /// 저장된 위치가 지금 연결된 화면 밖이면 주 화면 우하단.
@@ -642,6 +676,10 @@ impl App {
             if let Some(app) = self.prev_app.take() {
                 mac::activate(&app);
             }
+            // 틀을 끄면서 클릭 받기를 껐으므로, 권한 안내문이 떠 있으면 다시 켠다
+            if self.notice {
+                self.apply_notice();
+            }
         }
         if let Some(g) = &mut self.gpu {
             g.renderer.set_crop(on.then_some(w.scale_factor() as f32));
@@ -841,6 +879,9 @@ impl ApplicationHandler<AppEvent> for App {
             }
             WindowEvent::ScaleFactorChanged { .. } => {
                 // 배율이 바뀌면 Resized 가 뒤따라 오고, 그때 텍스처를 새 픽셀 크기로 다시 만든다
+                if self.notice {
+                    self.apply_notice();
+                }
                 self.request_redraw();
             }
             WindowEvent::Moved(pos) => {
@@ -872,6 +913,12 @@ impl ApplicationHandler<AppEvent> for App {
                     c.grab = None;
                 }
                 self.save();
+            }
+            // 권한 안내문을 누르면 입력 모니터링 설정을 열고 안내문은 닫는다
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.notice => {
+                mac::open_input_monitoring_settings();
+                self.notice_dismissed = true;
+                self.set_notice(false);
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.hover => {
                 // 책상 소품을 누르면 소품이 반응하고 캐릭터가 알아챈다 (끌기 대신)

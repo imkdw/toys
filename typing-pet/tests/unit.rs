@@ -1081,3 +1081,55 @@ fn set_layers_matches_fresh_renderer() {
     let mut fresh = typing_pet::render::Offscreen::new(&b, 96).unwrap();
     assert_eq!(swapped.as_raw(), fresh.render(&fb).as_raw());
 }
+
+// ---------- 입력 모니터링 권한 안내문 (render.rs) ----------
+
+/// 그림에서 불투명한 픽셀이 있는 행 범위.
+#[cfg(target_os = "macos")]
+fn opaque_rows(data: &[u8], w: u32) -> Option<(u32, u32)> {
+    let rows: Vec<u32> = data.chunks(w as usize * 4).enumerate().filter(|(_, r)| r.chunks(4).any(|p| p[3] > 0)).map(|(y, _)| y as u32).collect();
+    Some((*rows.first()?, *rows.last()?))
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn permission_notice_sits_above_the_face() {
+    use typing_pet::render::{Layout, notice_image};
+    // 띠가 없으면 캐릭터 정사각형 맨 위에 붙는다
+    let l = Layout::square(480);
+    let data = notice_image(l, 2.0).expect("안내문");
+    assert_eq!(data.len(), 480 * 480 * 4);
+    let (top, bottom) = opaque_rows(&data, 480).expect("안내문이 비어 있음");
+    assert!(top < 480 / 10 && bottom < 480 / 2, "캐릭터 위쪽을 벗어남: {top}..{bottom}");
+    // 키 말풍선 띠가 있으면 띠로 올라가서 캐릭터 정사각형을 덜 가린다
+    let banded = Layout { w: 480, h: 653 };
+    let data = notice_image(banded, 2.0).expect("안내문");
+    let (btop, bbottom) = opaque_rows(&data, 480).expect("안내문이 비어 있음");
+    assert!(btop < banded.pad(), "띠를 쓰지 않음: {btop}");
+    assert!(bbottom - banded.pad() < bottom / 2, "띠가 있는데도 얼굴을 가림: {bbottom}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn permission_notice_shrinks_then_gives_up_when_the_pet_is_tiny() {
+    use typing_pet::render::{Layout, notice_image};
+    // 가장 작은 크기(80pt)에서도 2배 화면이면 글자를 줄여서 넣는다
+    assert!(notice_image(Layout::square(160), 2.0).is_some());
+    // 글자를 읽을 수 없을 만큼 작으면 그리지 않는다
+    assert!(notice_image(Layout::square(12), 1.0).is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn permission_notice_is_drawn_only_while_on() {
+    let m = test_manifest();
+    let frame = typing_pet::settled_frame(&m, PetState::default(), false);
+    // 창 전체에 그리는 것은 띠가 있는 판에서만 확인할 수 있다
+    let Ok(mut off) = typing_pet::render::Offscreen::with_pad(&m, 240, 8) else { return }; // GPU 없는 환경
+    let plain = off.render(&frame);
+    off.renderer.set_notice(Some(1.0));
+    let noticed = off.render(&frame);
+    assert_ne!(plain.as_raw(), noticed.as_raw(), "안내문을 켰는데 그림이 그대로");
+    off.renderer.set_notice(None);
+    assert_eq!(plain.as_raw(), off.render(&frame).as_raw(), "안내문을 껐는데 남아 있음");
+}

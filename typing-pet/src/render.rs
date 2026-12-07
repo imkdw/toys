@@ -317,6 +317,10 @@ pub struct Renderer {
     clouds: HashMap<(&'static str, u32), Option<(f32, wgpu::BindGroup)>>,
     /// 크기 조절 틀을 그릴 때의 화면 배율 (None 이면 안 그린다).
     crop: Option<f32>,
+    /// 입력 모니터링 권한 안내문을 그릴 때의 화면 배율 (None 이면 안 그린다).
+    notice: Option<f32>,
+    /// (창 크기, 안내문 텍스처 바인드). 너무 작아 글자를 못 넣으면 None.
+    notice_tex: Option<((u32, u32), Option<wgpu::BindGroup>)>,
     /// 크기 조절 틀 텍스처: (창 px 너비, 높이) -> 바인드. 창 크기가 바뀌면 다시 만든다.
     crop_tex: Option<((u32, u32), wgpu::BindGroup)>,
 }
@@ -479,6 +483,8 @@ impl Renderer {
             clouds: HashMap::new(),
             crop: None,
             crop_tex: None,
+            notice: None,
+            notice_tex: None,
         }
     }
 
@@ -616,6 +622,43 @@ impl Renderer {
         bg
     }
 
+    /// 입력 모니터링 권한 안내문 켜기/끄기. `scale` 은 화면 배율 (글자 크기용).
+    pub fn set_notice(&mut self, scale: Option<f32>) {
+        if self.notice != scale {
+            self.notice = scale;
+            self.notice_tex = None;
+        }
+    }
+
+    /// 창 전체 크기의 권한 안내문 텍스처 (창 크기가 같으면 만들어 둔 것).
+    fn notice_bind(&mut self, l: Layout, scale: f32) -> Option<wgpu::BindGroup> {
+        if let Some((wh, bg)) = &self.notice_tex {
+            if *wh == (l.w, l.h) {
+                return bg.clone();
+            }
+        }
+        #[cfg(target_os = "macos")]
+        let data = notice_image(l, scale);
+        #[cfg(not(target_os = "macos"))]
+        let data: Option<Vec<u8>> = None;
+        let bg = data.map(|data| {
+            let t = Self::upload_wh(&self.device, &self.queue, l.w, l.h, &data, "notice");
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("notice"),
+                layout: &self.bgl_tex,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&t.view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&t.view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.white.view) },
+                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&self.dummy.view) },
+                ],
+            })
+        });
+        self.notice_tex = Some(((l.w, l.h), bg.clone()));
+        bg
+    }
+
     /// 키 말풍선 텍스처 (처음 쓸 때 그려 둔다).
     fn cloud(&mut self, label: &'static str, h: u32) -> Option<(f32, wgpu::BindGroup)> {
         if let Some(v) = self.clouds.get(&(label, h)) {
@@ -740,9 +783,14 @@ impl Renderer {
         }
         unis.truncate(MAX_DRAWS as usize - 1);
         binds.truncate(MAX_DRAWS as usize - 1);
-        // 크기 조절 틀은 맨 위에 창 전체로 (정사각형 텍스처 그대로: anchor 0, 배율 1)
-        if let (Some(l), Some(scale)) = (layout, self.crop) {
-            let bg = self.crop_bind(l, scale);
+        // 크기 조절 틀과 권한 안내문은 맨 위에 창 전체로 (정사각형 텍스처 그대로: anchor 0, 배율 1).
+        // 둘 다 켜져 있으면 틀만 그린다 (틀의 안내문과 같은 자리라 겹친다).
+        let overlay = match (layout, self.crop, self.notice) {
+            (Some(l), Some(scale), _) => Some(self.crop_bind(l, scale)),
+            (Some(l), None, Some(scale)) => self.notice_bind(l, scale),
+            _ => None,
+        };
+        if let Some(bg) = overlay {
             let mut u = [0.0f32; 44];
             u[4] = 1.0; // scale
             u[5] = 1.0; // opacity
@@ -802,6 +850,24 @@ impl Renderer {
         }
         self.queue.submit([enc.finish()]);
     }
+}
+
+/// 입력 모니터링 권한 안내문. 자리가 좁으면 짧은 글로 바꾼다.
+#[cfg(target_os = "macos")]
+const NOTICE: [&[&str]; 2] = [&["입력 모니터링 권한 필요", "눌러서 설정 열기"], &["권한 필요", "눌러서 설정"]];
+
+/// 권한 안내문을 캐릭터 머리 위쪽 가운데에 그린 창 전체 크기 그림 (premultiplied RGBA).
+/// 키 말풍선 띠가 있으면 그 띠로 올려서 얼굴을 덜 가린다. 짧은 글도 못 넣을 만큼 작으면 None.
+#[cfg(target_os = "macos")]
+pub fn notice_image(l: Layout, scale: f32) -> Option<Vec<u8>> {
+    let side = l.w.min(l.h.saturating_sub(l.pad()));
+    let max_w = (side as f32 * 0.94) as u32;
+    let img = NOTICE.iter().find_map(|lines| crate::text::hint(lines, max_w, scale))?;
+    let mut data = vec![0u8; (l.w as usize) * (l.h as usize) * 4];
+    let x = (l.w as i32 - img.w as i32) / 2;
+    let y = l.pad() as i32 + (side as f32 * 0.03).round() as i32 - (l.pad().min(img.h) as i32);
+    crate::crop::paste(&mut data, l.w, l.h, &img.data, img.w, img.h, x, y);
+    Some(data)
 }
 
 /// 헤드리스 장치 (오프스크린 렌더, 테스트용).
