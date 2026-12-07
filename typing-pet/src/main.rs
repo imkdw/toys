@@ -125,6 +125,8 @@ struct App {
     tap_ok: bool,
     next_tap_retry: Option<Instant>,
     redraw_at: Option<Instant>,
+    /// 창이 숨겨졌거나 가려져서 그릴 곳이 없다. 다시 보일 때까지 그리기 예약을 쉰다.
+    occluded: bool,
     last_frame: Option<Instant>,
     frames: u64,
     /// 크기 조절이 멈췄다고 보는 시각. 이때 텍스처를 새 크기로 만들고 설정을 저장한다.
@@ -169,6 +171,7 @@ impl App {
             tap_ok: false,
             next_tap_retry: None,
             redraw_at: None,
+            occluded: false,
             last_frame: None,
             frames: 0,
             settle_at: None,
@@ -399,6 +402,13 @@ impl App {
         let t_acq = Instant::now();
         let tex = match gpu.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            // 숨긴 창, 잠긴 화면, 꺼진 디스플레이: 다시 요청하면 바로 또 실패해서 쉬지 않고 돈다.
+            // 다시 보일 때 (WindowEvent::Occluded(false)) 그린다.
+            wgpu::CurrentSurfaceTexture::Occluded => {
+                self.occluded = true;
+                self.last_frame = None;
+                return;
+            }
             other => {
                 log::debug!("surface 텍스처 없음: {other:?}");
                 gpu.surface.configure(&gpu.renderer.device, &gpu.config);
@@ -406,6 +416,7 @@ impl App {
                 return;
             }
         };
+        self.occluded = false;
         let acquired = Instant::now();
         let view = tex.texture.create_view(&Default::default());
         gpu.renderer.draw_scene(&frame, &keys, Some(layout), &view);
@@ -479,6 +490,9 @@ impl App {
                         self.hover = false;
                         let _ = w.set_cursor_hittest(false);
                     }
+                }
+                if self.cfg.visible {
+                    self.request_redraw();
                 }
                 self.save();
             }
@@ -724,7 +738,12 @@ impl App {
 
     fn schedule(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
-        self.redraw_at = [self.anim.next_redraw(now), if self.cfg.key_echo { self.keys.next_redraw(now) } else { None }].into_iter().flatten().min();
+        // 가려진 동안에는 그리려고 깨어나지 않는다
+        self.redraw_at = if self.occluded {
+            None
+        } else {
+            [self.anim.next_redraw(now), if self.cfg.key_echo { self.keys.next_redraw(now) } else { None }].into_iter().flatten().min()
+        };
         let wake = [self.pet.next_deadline(now), self.redraw_at, self.next_tap_retry, self.settle_at].into_iter().flatten().min();
         el.set_control_flow(match wake {
             Some(t) => ControlFlow::WaitUntil(t),
@@ -820,6 +839,10 @@ impl ApplicationHandler<AppEvent> for App {
                 el.exit();
             }
             WindowEvent::RedrawRequested => self.redraw(),
+            WindowEvent::Occluded(false) => {
+                self.occluded = false;
+                self.request_redraw();
+            }
             WindowEvent::Resized(size) => {
                 // 우리가 바꾼 게 아닌데 크기가 달라졌으면 (창 관리 앱 등) 원래 크기로 되돌린다
                 if let Some(w) = &self.window {
