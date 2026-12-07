@@ -26,11 +26,13 @@ pub struct Config {
     pub job: Option<String>,
     /// 입력 키 보기: 누른 키 이름이 머리 위에 구름 말풍선으로 떴다가 흩어진다. 켜면 창이 위로 조금 늘어난다.
     pub key_echo: bool,
+    /// 오늘의 타이핑 통계 (src/stats.rs). 끄면 세지도 저장하지도 않는다.
+    pub typing_stats: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { character: None, position: None, size: 240.0, visible: true, breathing: true, calm: false, job: Some(DEFAULT_JOB.into()), key_echo: false }
+        Self { character: None, position: None, size: 240.0, visible: true, breathing: true, calm: false, job: Some(DEFAULT_JOB.into()), key_echo: false, typing_stats: true }
     }
 }
 

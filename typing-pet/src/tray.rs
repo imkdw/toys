@@ -12,6 +12,8 @@ pub enum TrayAction {
     ToggleBreathing,
     ToggleCalm,
     ToggleKeyEcho,
+    /// 오늘의 타이핑 통계 켜기/끄기.
+    ToggleTypingStats,
     /// 크기 조절 틀 켜기/끄기.
     ToggleResize,
     /// `Tray::characters` 의 순번.
@@ -30,6 +32,11 @@ pub struct Tray {
     breathing: CheckMenuItem,
     calm: CheckMenuItem,
     key_echo: CheckMenuItem,
+    typing_stats: CheckMenuItem,
+    /// 오늘의 타이핑 통계 한 줄 (누를 수 없는 표시용). 통계가 켜져 있을 때만 메뉴 위쪽에 넣는다.
+    stats: MenuItem,
+    stats_sep: PredefinedMenuItem,
+    stats_shown: bool,
     login: CheckMenuItem,
     /// 크기 조절 틀 (켜져 있으면 체크).
     resize: CheckMenuItem,
@@ -106,11 +113,14 @@ impl Tray {
         let breathing = CheckMenuItem::new("숨쉬기", true, cfg.breathing, None);
         let calm = CheckMenuItem::new("반응 줄이기", true, cfg.calm, None);
         let key_echo = CheckMenuItem::new("입력 키 보기", true, cfg.key_echo, None);
+        let typing_stats = CheckMenuItem::new("오늘의 타이핑 통계", true, cfg.typing_stats, None);
+        let stats = MenuItem::new("오늘 0타", false, None);
+        let stats_sep = PredefinedMenuItem::separator();
         let resize = CheckMenuItem::new(resize_label(cfg.size, false), true, false, None);
         let login = CheckMenuItem::new("로그인 시 자동 실행", crate::mac::bundle_path().is_some(), crate::mac::login_item_enabled(), None);
         let warning = MenuItem::new("⚠ 입력 모니터링 권한 필요 (설정 열기)", true, None);
         let quit = MenuItem::new("종료", true, None);
-        menu.append_items(&[&char_menu, &job_menu, &visible, &breathing, &calm, &key_echo, &resize, &login, &PredefinedMenuItem::separator(), &quit])
+        menu.append_items(&[&char_menu, &job_menu, &visible, &breathing, &calm, &key_echo, &typing_stats, &resize, &login, &PredefinedMenuItem::separator(), &quit])
             .map_err(|e| e.to_string())?;
 
         let mut ids = vec![
@@ -118,6 +128,7 @@ impl Tray {
             (breathing.id().clone(), TrayAction::ToggleBreathing),
             (calm.id().clone(), TrayAction::ToggleCalm),
             (key_echo.id().clone(), TrayAction::ToggleKeyEcho),
+            (typing_stats.id().clone(), TrayAction::ToggleTypingStats),
             (resize.id().clone(), TrayAction::ToggleResize),
             (login.id().clone(), TrayAction::ToggleLoginItem),
             (warning.id().clone(), TrayAction::OpenPermissionSettings),
@@ -142,7 +153,7 @@ impl Tray {
             .with_tooltip("typing-pet")
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Self { _icon: icon, menu, visible, breathing, calm, key_echo, login, resize, characters: chars, jobs: job_items, warning, warning_shown: false, ids })
+        Ok(Self { _icon: icon, menu, visible, breathing, calm, key_echo, typing_stats, stats, stats_sep, stats_shown: false, login, resize, characters: chars, jobs: job_items, warning, warning_shown: false, ids })
     }
 
     /// 순번 -> 캐릭터 폴더 이름.
@@ -167,6 +178,7 @@ impl Tray {
         self.breathing.set_checked(cfg.breathing);
         self.calm.set_checked(cfg.calm);
         self.key_echo.set_checked(cfg.key_echo);
+        self.typing_stats.set_checked(cfg.typing_stats);
         for (id, item) in &self.jobs {
             item.set_checked(cfg.job.as_deref() == Some(id.as_str()));
         }
@@ -183,6 +195,27 @@ impl Tray {
         } else if !on && self.warning_shown {
             let _ = self.menu.remove(&self.warning);
             self.warning_shown = false;
+        }
+    }
+
+    /// 오늘의 타이핑 통계 한 줄. `None` 이면 (통계 끔) 메뉴에서 뺀다. 권한 경고가 있으면 그 아래에 둔다.
+    pub fn set_stats(&mut self, label: Option<&str>) {
+        match label {
+            Some(text) => {
+                if self.stats.text() != text {
+                    self.stats.set_text(text);
+                }
+                if !self.stats_shown {
+                    let _ = self.menu.insert_items(&[&self.stats, &self.stats_sep], self.warning_shown as usize);
+                    self.stats_shown = true;
+                }
+            }
+            None if self.stats_shown => {
+                let _ = self.menu.remove(&self.stats);
+                let _ = self.menu.remove(&self.stats_sep);
+                self.stats_shown = false;
+            }
+            None => {}
         }
     }
 

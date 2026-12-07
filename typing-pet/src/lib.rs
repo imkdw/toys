@@ -8,6 +8,7 @@ pub mod input;
 pub mod keyecho;
 pub mod pet;
 pub mod render;
+pub mod stats;
 pub mod trace;
 
 #[cfg(target_os = "macos")]
