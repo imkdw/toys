@@ -1,0 +1,47 @@
+# typing-pet: cargo test (OS 입력, GPU, 비공개 캐릭터 에셋 없이 도는 테스트)
+name: typing-pet
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "typing-pet/**"
+      - ".github/workflows/typing-pet.yml"
+  pull_request:
+    paths:
+      - "typing-pet/**"
+      - ".github/workflows/typing-pet.yml"
+
+concurrency:
+  group: typing-pet-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: typing-pet
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust 툴체인
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc --version
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            typing-pet/target
+          key: typing-pet-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('typing-pet/Cargo.lock') }}
+          restore-keys: |
+            typing-pet-${{ runner.os }}-${{ runner.arch }}-
+      - name: cargo test
+        run: cargo test --locked
