@@ -26,11 +26,16 @@ pub struct Config {
     pub job: Option<String>,
     /// 입력 키 보기: 누른 키 이름이 머리 위에 구름 말풍선으로 떴다가 흩어진다. 켜면 창이 위로 조금 늘어난다.
     pub key_echo: bool,
+    /// 맨 앞 앱에 따라 직군을 바꾼다 (src/appjob.rs). 대응이 없는 앱에서는 `job` 을 쓴다.
+    pub auto_job: bool,
+    /// 앱 번들 ID -> 직군 id (`[app_jobs]`). 기본 대응표보다 먼저 본다. 표라서 맨 뒤에 둔다 (TOML 은 값 뒤에 표가 온다).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub app_jobs: BTreeMap<String, String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { character: None, position: None, size: 240.0, visible: true, breathing: true, calm: false, job: Some(DEFAULT_JOB.into()), key_echo: false }
+        Self { character: None, position: None, size: 240.0, visible: true, breathing: true, calm: false, job: Some(DEFAULT_JOB.into()), key_echo: false, auto_job: false, app_jobs: BTreeMap::new() }
     }
 }
 

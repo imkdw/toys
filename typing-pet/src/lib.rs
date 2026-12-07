@@ -1,6 +1,7 @@
 //! typing-pet 라이브러리: 앱(main.rs), 프로브(bin/probe.rs), 테스트(tests/)가 같이 쓴다.
 
 pub mod anim;
+pub mod appjob;
 pub mod config;
 pub mod crop;
 pub mod desk;

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use typing_pet::anim::Animator;
+use typing_pet::appjob::{self, AppWatch};
 use typing_pet::config::{self, Config, Manifest};
 use typing_pet::crop::{self, Handle, Rect};
 use typing_pet::input::{self, Cursor, Input};
@@ -133,6 +134,12 @@ struct App {
     bench_until: Option<Instant>,
     /// 크기 조절 틀 (메뉴의 "크기 조절").
     crop: Option<Crop>,
+    /// 직군 자동 전환: 맨 앞 앱 지켜보기.
+    apps: AppWatch,
+    /// 맨 앞 앱을 마지막으로 본 시각 (입력마다 보지 않게).
+    app_checked: Option<Instant>,
+    /// 새로 나온 앱에 머문 시간이 찼는지 다시 볼 시각.
+    app_check_at: Option<Instant>,
 }
 
 impl App {
@@ -173,6 +180,9 @@ impl App {
             frames: 0,
             settle_at: None,
             crop: None,
+            apps: AppWatch::default(),
+            app_checked: None,
+            app_check_at: None,
             bench_until: std::env::var("TYPING_PET_BENCH")
                 .ok()
                 .and_then(|v| v.parse::<f64>().ok())
@@ -217,6 +227,51 @@ impl App {
         if let Some(t) = &mut self.tray {
             t.set_permission_warning(!self.tap_ok);
         }
+    }
+
+    /// 지금 책상에 놓을 직군: 자동 전환이 켜져 있으면 맨 앞 앱에 맞는 직군, 대응이 없으면 메뉴에서 고른 직군.
+    fn job_now(&self) -> Option<String> {
+        if self.cfg.auto_job {
+            appjob::resolve(self.apps.current(), &self.cfg.app_jobs, &self.manifest.catalog, self.cfg.job.as_deref())
+        } else {
+            self.cfg.job.clone()
+        }
+    }
+
+    /// 직군이 달라졌으면 책상 소품을 바꾼다.
+    fn apply_job(&mut self) {
+        let job = self.job_now();
+        if job != self.manifest.job {
+            // 직군 id 만 남긴다 (어떤 앱이었는지는 남기지 않는다)
+            log::debug!("직군 {:?} -> {:?}", self.manifest.job, job);
+            self.anim.set_job(job.as_deref());
+            self.manifest.job = job;
+            self.request_redraw();
+        }
+    }
+
+    /// 맨 앞 앱을 본다 (자동 전환이 켜져 있을 때만). 새 앱에 머문 시간이 찼으면 직군을 바꾼다.
+    fn check_app(&mut self, now: Instant) {
+        if !self.cfg.auto_job {
+            self.app_check_at = None;
+            return;
+        }
+        self.app_checked = Some(now);
+        if self.apps.observe(mac::frontmost_bundle_id().as_deref(), now) {
+            self.apply_job();
+        }
+        self.app_check_at = self.apps.deadline();
+    }
+
+    /// 자동 전환을 켠 순간/앱 시작: 기다리지 않고 지금 맨 앞 앱에 맞춘다. 끄면 메뉴에서 고른 직군으로 돌아간다.
+    fn reset_app_watch(&mut self) {
+        self.apps = AppWatch::default();
+        self.app_checked = None;
+        self.app_check_at = None;
+        if self.cfg.auto_job {
+            self.apps.set(mac::frontmost_bundle_id());
+        }
+        self.apply_job();
     }
 
     /// 캐릭터 위에 더하는 키 말풍선 띠 높이 (pt). 입력 키 보기가 꺼져 있으면 0.
@@ -498,9 +553,12 @@ impl App {
             TrayAction::Job(i) => {
                 let job = self.tray.as_ref().and_then(|t| t.job(i)).map(str::to_string);
                 self.cfg.job = job;
-                self.manifest.job = self.cfg.job.clone();
-                self.anim.set_job(self.cfg.job.as_deref());
-                self.request_redraw();
+                self.apply_job();
+                self.save();
+            }
+            TrayAction::ToggleAutoJob => {
+                self.cfg.auto_job = !self.cfg.auto_job;
+                self.reset_app_watch();
                 self.save();
             }
             TrayAction::Character(i) => {
@@ -540,7 +598,7 @@ impl App {
         }
         let m = match Manifest::load(Some(name)) {
             Ok(mut m) => {
-                m.job = self.cfg.job.clone();
+                m.job = self.job_now();
                 m
             }
             Err(e) => {
@@ -725,7 +783,7 @@ impl App {
     fn schedule(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
         self.redraw_at = [self.anim.next_redraw(now), if self.cfg.key_echo { self.keys.next_redraw(now) } else { None }].into_iter().flatten().min();
-        let wake = [self.pet.next_deadline(now), self.redraw_at, self.next_tap_retry, self.settle_at].into_iter().flatten().min();
+        let wake = [self.pet.next_deadline(now), self.redraw_at, self.next_tap_retry, self.settle_at, self.app_check_at].into_iter().flatten().min();
         el.set_control_flow(match wake {
             Some(t) => ControlFlow::WaitUntil(t),
             None => ControlFlow::Wait,
@@ -770,6 +828,7 @@ impl ApplicationHandler<AppEvent> for App {
             if self.window.is_none() {
                 self.create_window(el);
             }
+            self.reset_app_watch();
         }
         if let StartCause::ResumeTimeReached { .. } = cause {
             let now = Instant::now();
@@ -781,6 +840,9 @@ impl ApplicationHandler<AppEvent> for App {
             }
             if self.settle_at.is_some_and(|t| t <= now) {
                 self.settle();
+            }
+            if self.app_check_at.is_some_and(|t| t <= now) {
+                self.check_app(now);
             }
         }
     }
@@ -806,7 +868,12 @@ impl ApplicationHandler<AppEvent> for App {
                         self.request_redraw();
                     }
                 }
-                self.sync(Instant::now());
+                // 앱을 바꾸면 곧 입력이 따라오므로 입력이 올 때만 맨 앞 앱을 본다 (가만히 있을 때 깨어나지 않는다)
+                let now = Instant::now();
+                if self.cfg.auto_job && self.app_checked.is_none_or(|t| now.saturating_duration_since(t) >= appjob::CHECK_EVERY) {
+                    self.check_app(now);
+                }
+                self.sync(now);
             }
             AppEvent::Cursor(c) => self.on_cursor(c),
             AppEvent::Tray(a) => self.on_tray(el, a),

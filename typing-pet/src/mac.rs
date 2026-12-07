@@ -48,6 +48,11 @@ pub fn frontmost_app() -> Option<Retained<NSRunningApplication>> {
     (app.processIdentifier() != me.processIdentifier()).then_some(app)
 }
 
+/// 맨 앞 앱의 번들 ID (이 앱 자신이거나 번들이 아니면 None). 직군 자동 전환에 쓴다.
+pub fn frontmost_bundle_id() -> Option<String> {
+    frontmost_app()?.bundleIdentifier().map(|s| s.to_string())
+}
+
 pub fn activate(app: &NSRunningApplication) {
     app.activateWithOptions(NSApplicationActivationOptions::empty());
 }

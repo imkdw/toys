@@ -52,7 +52,7 @@ scripts/installer.sh
 | 항목 | 동작 |
 |---|---|
 | 캐릭터 | 캐릭터 고르기 (`_` 로 시작하지 않고 manifest.toml 이 있는 폴더) |
-| 직군 (책상 장비) | 책상 소품 묶음 고르기 |
+| 직군 (책상 장비) | 책상 소품 묶음 고르기. `앱에 따라 자동` 을 켜면 맨 앞 앱에 맞는 직군으로 바뀐다 (아래 「앱에 따라 직군 바꾸기」) |
 | 보이기 / 숨쉬기 / 반응 줄이기 / 입력 키 보기 | 표시 옵션 켜기/끄기 (반응 줄이기: 장면 밖 행동을 끈다) |
 | 크기 조절 | 손잡이로 크기/위치를 바꾸는 틀. Enter 또는 두 번 클릭으로 완료, Esc 취소 |
 | 로그인 시 자동 실행 | .app 번들로 실행할 때만 켤 수 있다 |
@@ -98,6 +98,28 @@ typing-pet --render-timeline <폴더> --scenario <이름> [--fps n] [--secs n] [
 | `size` | 240 | 표시 크기 (pt, 80~800) |
 | `visible` / `breathing` / `calm` / `key_echo` | true / true / false / false | 메뉴 옵션 |
 | `job` | `basic` | 직군 id (`characters/_props/props.toml` 의 `[[job]]`) |
+| `auto_job` | false | 맨 앞 앱에 따라 직군 바꾸기 (메뉴의 `앱에 따라 자동`) |
+| `[app_jobs]` | 없음 | 앱 번들 ID 와 직군 id 의 대응표. 기본 대응표보다 먼저 본다 |
+
+### 앱에 따라 직군 바꾸기
+
+메뉴의 `직군 (책상 장비) > 앱에 따라 자동` 을 켜면 맨 앞 앱에 맞춰 책상 소품이 바뀐다. 예: VS Code 나 터미널이면 개발자, Figma 면 디자이너, Excel 이면 재무/총무.
+
+- 새 앱에 1.5초 머문 뒤에 바뀐다 (Cmd+Tab 으로 스쳐 지나가는 앱은 건너뛴다).
+- 대응표에 없는 앱에서는 메뉴에서 고른 직군을 쓴다.
+- 앱은 번들 ID 로만 구분하고, 어떤 앱을 썼는지는 파일이나 로그에 남기지 않는다.
+- 기본 대응표는 `src/appjob.rs` 의 `DEFAULTS` 에 있다. 설정 파일에 줄을 더해 바꾸거나 추가할 수 있다.
+
+```toml
+auto_job = true
+
+[app_jobs]
+"com.tinyspeck.slackmacgap" = "marketer"   # 추가
+"com.jetbrains.*" = "infra"                # * 로 끝나면 앞부분이 같은 모든 앱
+"com.apple.Terminal" = "none"              # 없는 직군 id 를 적으면 그 앱은 대응하지 않는다
+```
+
+번들 ID 는 `osascript -e 'id of app "앱 이름"'` 으로 볼 수 있다. `[app_jobs]` 는 설정 파일의 맨 뒤에 둔다.
 
 환경 변수:
 
@@ -128,6 +150,7 @@ src/
 ├── render.rs      wgpu 렌더러, 히트맵, 오프스크린 렌더
 ├── config.rs      설정 파일, manifest 읽기와 검사
 ├── desk.rs        책상 소품 / 직군
+├── appjob.rs      맨 앞 앱에 따라 직군 고르기
 ├── keyecho.rs     입력 키 말풍선
 ├── tray.rs        메뉴바
 ├── mac.rs         macOS 창 설정, 로그인 항목
