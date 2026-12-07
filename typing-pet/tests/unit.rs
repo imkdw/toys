@@ -1081,3 +1081,49 @@ fn set_layers_matches_fresh_renderer() {
     let mut fresh = typing_pet::render::Offscreen::new(&b, 96).unwrap();
     assert_eq!(swapped.as_raw(), fresh.render(&fb).as_raw());
 }
+
+// ---------- 로그인 항목 (mac.rs) ----------
+
+#[cfg(target_os = "macos")]
+#[test]
+fn login_plist_round_trips_paths_with_xml_characters() {
+    use typing_pet::mac::{login_plist, login_plist_app};
+    for p in ["/Applications/TypingPet.app", "/Users/me/Apps & Tools/<pet>/TypingPet.app", "/Users/me/응용 프로그램/TypingPet.app"] {
+        let text = login_plist(std::path::Path::new(p));
+        assert_eq!(login_plist_app(&text), Some(PathBuf::from(p)), "{p}");
+    }
+    // & < > 는 그대로 두면 plist 가 깨진다
+    let text = login_plist(std::path::Path::new("/Users/me/Apps & Tools/<pet>/TypingPet.app"));
+    assert!(text.contains("Apps &amp; Tools/&lt;pet&gt;/TypingPet.app"), "{text}");
+    assert_eq!(login_plist_app("<plist></plist>"), None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn login_item_rejects_bundles_that_vanish_after_eject_or_reboot() {
+    use std::path::Path;
+    use typing_pet::mac::stable_bundle;
+    assert!(stable_bundle(Path::new("/Applications/TypingPet.app")));
+    assert!(stable_bundle(Path::new("/Users/me/Applications/TypingPet.app")));
+    // DMG 를 연 채 실행
+    assert!(!stable_bundle(Path::new("/Volumes/TypingPet/TypingPet.app")));
+    // 격리된 앱을 macOS 가 임시 경로로 옮겨 띄운 경우
+    assert!(!stable_bundle(Path::new("/private/var/folders/ab/cd/T/AppTranslocation/1234-ABCD/d/TypingPet.app")));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn login_item_is_repaired_only_when_its_bundle_is_gone() {
+    use typing_pet::mac::{login_plist, login_plist_app, repaired_login_plist};
+    let dir = std::env::temp_dir().join(format!("typing-pet-login-{}", std::process::id()));
+    let (kept, new) = (dir.join("kept/TypingPet.app"), dir.join("new/TypingPet.app"));
+    std::fs::create_dir_all(&kept).unwrap();
+    // 가리키는 번들이 남아 있으면 그대로 둔다 (다른 사본을 실행해도 등록이 바뀌지 않는다)
+    assert_eq!(repaired_login_plist(&login_plist(&kept), &new), None);
+    // 번들을 옮겨서 없어졌으면 지금 경로로
+    let fixed = repaired_login_plist(&login_plist(&dir.join("gone/TypingPet.app")), &new).expect("고쳐야 한다");
+    assert_eq!(login_plist_app(&fixed), Some(new.clone()));
+    // 우리가 쓴 형식이 아니면 건드리지 않는다
+    assert_eq!(repaired_login_plist("<plist></plist>", &new), None);
+    std::fs::remove_dir_all(&dir).ok();
+}

@@ -1130,7 +1130,14 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     // --login-item on|off: 로그인 시 자동 실행 켜기/끄기 (메뉴와 같은 동작, .app 번들에서만 켤 수 있음)
     if let Some(i) = args.iter().position(|a| a == "--login-item") {
-        let on = args.get(i + 1).map(String::as_str) == Some("on");
+        let on = match args.get(i + 1).map(String::as_str) {
+            Some("on") => true,
+            Some("off") => false,
+            _ => {
+                eprintln!("--login-item on|off");
+                std::process::exit(2);
+            }
+        };
         match mac::set_login_item(on) {
             Ok(()) => println!("로그인 항목: {}", if mac::login_item_enabled() { "켜짐" } else { "꺼짐" }),
             Err(e) => {
@@ -1152,6 +1159,12 @@ fn main() {
     }
 
     trace::init(Instant::now());
+    // 로그인 항목을 켠 뒤에 앱을 옮겼으면 새 경로로 고쳐 쓴다
+    match mac::repair_login_item() {
+        Ok(true) => log::info!("로그인 항목이 가리키던 앱이 없어서 지금 경로로 고침"),
+        Ok(false) => {}
+        Err(e) => log::warn!("로그인 항목 고치기 실패: {e}"),
+    }
     let cfg = Config::load();
     // 설정의 캐릭터 폴더가 없어졌으면 기본 캐릭터로
     let manifest = Manifest::load(cfg.character.as_deref())

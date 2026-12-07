@@ -107,7 +107,14 @@ impl Tray {
         let calm = CheckMenuItem::new("반응 줄이기", true, cfg.calm, None);
         let key_echo = CheckMenuItem::new("입력 키 보기", true, cfg.key_echo, None);
         let resize = CheckMenuItem::new(resize_label(cfg.size, false), true, false, None);
-        let login = CheckMenuItem::new("로그인 시 자동 실행", crate::mac::bundle_path().is_some(), crate::mac::login_item_enabled(), None);
+        // 켜져 있으면 언제든 끌 수 있고, 켜는 것은 옮겨도 남는 경로의 번들에서만 (DMG 안에서 바로 실행한 경우 제외)
+        let login_ok = crate::mac::login_item_enabled() || crate::mac::login_item_bundle().is_some();
+        let login_label = if crate::mac::bundle_path().is_some_and(|p| !crate::mac::stable_bundle(&p)) {
+            "로그인 시 자동 실행 (응용 프로그램 폴더로 옮긴 뒤 사용)"
+        } else {
+            "로그인 시 자동 실행"
+        };
+        let login = CheckMenuItem::new(login_label, login_ok, crate::mac::login_item_enabled(), None);
         let warning = MenuItem::new("⚠ 입력 모니터링 권한 필요 (설정 열기)", true, None);
         let quit = MenuItem::new("종료", true, None);
         menu.append_items(&[&char_menu, &job_menu, &visible, &breathing, &calm, &key_echo, &resize, &login, &PredefinedMenuItem::separator(), &quit])
@@ -171,6 +178,7 @@ impl Tray {
             item.set_checked(cfg.job.as_deref() == Some(id.as_str()));
         }
         self.login.set_checked(crate::mac::login_item_enabled());
+        self.login.set_enabled(crate::mac::login_item_enabled() || crate::mac::login_item_bundle().is_some());
         self.resize.set_checked(resizing);
         self.resize.set_text(resize_label(cfg.size, resizing));
     }
