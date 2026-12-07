@@ -513,6 +513,15 @@ impl App {
                     log::warn!("로그인 항목 변경 실패: {e}");
                 }
             }
+            TrayAction::OpenCharactersFolder => {
+                // 처음이면 빈 폴더를 만들어서 연다
+                if let Some(dir) = Manifest::user_characters_dir() {
+                    match std::fs::create_dir_all(&dir) {
+                        Ok(()) => mac::open_folder(&dir),
+                        Err(e) => log::warn!("캐릭터 폴더 {} 를 만들지 못함: {e}", dir.display()),
+                    }
+                }
+            }
             TrayAction::OpenPermissionSettings => mac::open_input_monitoring_settings(),
             TrayAction::Quit => {
                 self.save();

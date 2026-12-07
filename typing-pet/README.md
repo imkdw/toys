@@ -51,7 +51,7 @@ scripts/installer.sh
 
 | 항목 | 동작 |
 |---|---|
-| 캐릭터 | 캐릭터 고르기 (`_` 로 시작하지 않고 manifest.toml 이 있는 폴더) |
+| 캐릭터 | 캐릭터 고르기 (`_` 로 시작하지 않고 manifest.toml 이 있는 폴더). 맨 아래 `캐릭터 폴더 열기` 는 사용자 캐릭터 폴더를 연다 |
 | 직군 (책상 장비) | 책상 소품 묶음 고르기 |
 | 보이기 / 숨쉬기 / 반응 줄이기 / 입력 키 보기 | 표시 옵션 켜기/끄기 (반응 줄이기: 장면 밖 행동을 끈다) |
 | 크기 조절 | 손잡이로 크기/위치를 바꾸는 틀. Enter 또는 두 번 클릭으로 완료, Esc 취소 |
@@ -116,6 +116,15 @@ typing-pet --render-timeline <폴더> --scenario <이름> [--fps n] [--secs n] [
 캐릭터는 폴더 하나에 `manifest.toml` 과 같은 크기 정사각형 레이어 PNG(`base`, `head/`, `paw_l/`, `paw_r/`, `fx/`, `full/`, `mask/`)로 이루어진다.
 생성 원본에서 레이어를 만드는 과정은 `art/scripts/build.sh --name <이름>` 이 한 번에 돌리고, 이미지 생성은 `art/scripts/gen.sh` 를 쓴다.
 manifest 형식, `[[behavior]]` cue 와 motion/fx 종류, 새 캐릭터 규칙과 추가 순서는 [characters/README.md](characters/README.md) 에 있다.
+
+### 사용자 캐릭터 폴더
+
+앱을 다시 빌드하지 않고 캐릭터를 더하려면 `~/Library/Application Support/typing-pet/characters/<이름>/` 에 같은 형식(`manifest.toml`, `layers/`)으로 넣는다. 메뉴의 `캐릭터 > 캐릭터 폴더 열기` 가 이 폴더를 연다.
+
+- 넣은 캐릭터는 앱을 다시 실행하면 메뉴에 나온다.
+- 앱에 들어 있는 캐릭터와 폴더 이름이 같으면 사용자 폴더의 캐릭터를 쓴다.
+- 책상 소품(`_props`)은 사용자 폴더에 두지 않는다. 사용자 폴더의 캐릭터도 앱에 들어 있는 소품을 쓴다.
+- `TYPING_PET_CONFIG` 로 설정 파일 경로를 바꾸면 그 파일 옆의 `characters/` 를 본다.
 
 ## 디렉터리 구조
 

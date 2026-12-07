@@ -59,6 +59,11 @@ pub fn open_input_monitoring_settings() {
         .spawn();
 }
 
+/// Finder 로 폴더를 연다.
+pub fn open_folder(dir: &std::path::Path) {
+    let _ = std::process::Command::new("open").arg(dir).spawn();
+}
+
 const LAUNCH_AGENT: &str = "dev.imkdw.typing-pet";
 
 fn launch_agent_path() -> Option<std::path::PathBuf> {

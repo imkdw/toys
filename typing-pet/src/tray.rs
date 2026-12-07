@@ -18,6 +18,8 @@ pub enum TrayAction {
     Character(usize),
     /// `Tray::jobs` 의 순번 (책상 장비).
     Job(usize),
+    /// 사용자 캐릭터 폴더를 Finder 로 연다.
+    OpenCharactersFolder,
     ToggleLoginItem,
     OpenPermissionSettings,
     Quit,
@@ -88,13 +90,17 @@ impl Tray {
         send: impl Fn(TrayAction) + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let menu = Menu::new();
-        let char_menu = Submenu::new("캐릭터", characters.len() > 1);
+        // 캐릭터가 하나뿐이어도 폴더 열기 항목이 있어서 늘 켜 둔다
+        let char_menu = Submenu::new("캐릭터", true);
         let mut chars = Vec::new();
         for (name, title) in characters {
             let item = CheckMenuItem::new(title, true, name == current, None);
             char_menu.append(&item).map_err(|e| e.to_string())?;
             chars.push((name.clone(), item));
         }
+        // 폴더에 넣은 캐릭터는 다음 실행부터 목록에 나온다
+        let open_chars = MenuItem::new("캐릭터 폴더 열기 (추가한 뒤 다시 실행)", true, None);
+        char_menu.append_items(&[&PredefinedMenuItem::separator(), &open_chars]).map_err(|e| e.to_string())?;
         let job_menu = Submenu::new("직군 (책상 장비)", !jobs.is_empty());
         let mut job_items = Vec::new();
         for (id, title) in jobs {
@@ -120,6 +126,7 @@ impl Tray {
             (key_echo.id().clone(), TrayAction::ToggleKeyEcho),
             (resize.id().clone(), TrayAction::ToggleResize),
             (login.id().clone(), TrayAction::ToggleLoginItem),
+            (open_chars.id().clone(), TrayAction::OpenCharactersFolder),
             (warning.id().clone(), TrayAction::OpenPermissionSettings),
             (quit.id().clone(), TrayAction::Quit),
         ];

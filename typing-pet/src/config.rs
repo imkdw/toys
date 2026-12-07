@@ -717,9 +717,42 @@ impl Manifest {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("characters")
     }
 
+    /// 사용자가 캐릭터를 넣는 폴더: 설정 파일 옆의 `characters/` (`~/Library/Application Support/typing-pet/characters`).
+    /// 앱을 다시 빌드하지 않고 캐릭터를 더할 수 있다.
+    pub fn user_characters_dir() -> Option<PathBuf> {
+        Config::path().and_then(|p| p.parent().map(|d| d.join("characters")))
+    }
+
+    /// 캐릭터를 찾는 루트들. 사용자 폴더가 먼저라서 이름이 겹치면 사용자 폴더의 캐릭터를 쓴다.
+    pub fn roots() -> Vec<PathBuf> {
+        let main = Self::characters_dir();
+        let mut v: Vec<PathBuf> = Self::user_characters_dir().into_iter().filter(|u| u.is_dir() && *u != main).collect();
+        v.push(main);
+        v
+    }
+
     /// 고를 수 있는 캐릭터 (폴더 이름, 메뉴 이름) 목록. manifest.toml 이 있고 `_` 로 시작하지 않는 폴더, 메뉴 이름순.
     pub fn available() -> Vec<(String, String)> {
-        Self::available_in(&Self::characters_dir())
+        Self::available_in_all(&Self::roots())
+    }
+
+    /// 여러 루트의 목록을 합친다. 같은 폴더 이름은 앞 루트의 것만 남긴다.
+    pub fn available_in_all(roots: &[PathBuf]) -> Vec<(String, String)> {
+        let mut v: Vec<(String, String)> = Vec::new();
+        for root in roots {
+            for c in Self::available_in(root) {
+                if !v.iter().any(|(n, _)| *n == c.0) {
+                    v.push(c);
+                }
+            }
+        }
+        v.sort_by(|a, b| (&a.1, &a.0).cmp(&(&b.1, &b.0)));
+        v
+    }
+
+    /// 이 이름의 캐릭터 폴더: manifest.toml 이 있는 첫 루트의 것.
+    pub fn find_in(roots: &[PathBuf], name: &str) -> Option<PathBuf> {
+        roots.iter().map(|r| r.join(name)).find(|d| d.join("manifest.toml").is_file())
     }
 
     pub fn available_in(root: &Path) -> Vec<(String, String)> {
@@ -749,27 +782,36 @@ impl Manifest {
     }
 
     /// name 이 None 이면 `available()` 의 첫 번째 (메뉴 이름순, `_` 로 시작하는 테스트 폴더 제외).
+    /// 책상 소품은 어느 루트의 캐릭터든 기본 루트([`Manifest::characters_dir`])의 `_props` 를 쓴다.
     pub fn load(name: Option<&str>) -> Result<Self, Box<dyn std::error::Error>> {
-        let root = Self::characters_dir();
+        let roots = Self::roots();
+        let main = Self::characters_dir();
         let dir = match name {
-            Some(name) => root.join(name),
+            // 어디에도 없으면 기본 루트 경로로 읽어서 그 경로가 오류에 나오게 한다
+            Some(name) => Self::find_in(&roots, name).unwrap_or_else(|| main.join(name)),
             None => {
-                let (first, _) = Self::available_in(&root)
+                let (first, _) = Self::available_in_all(&roots)
                     .into_iter()
                     .next()
                     .ok_or("characters/ 아래에 manifest.toml 이 있는 폴더가 없음")?;
-                root.join(first)
+                Self::find_in(&roots, &first).unwrap_or_else(|| main.join(first))
             }
         };
-        Self::load_dir(&dir)
+        Self::load_dir_with(&dir, Some(&main))
     }
 
+    /// 책상 소품은 캐릭터 폴더의 부모(`<dir>/../_props`)에서 읽는다.
     pub fn load_dir(dir: &Path) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::load_dir_with(dir, dir.parent())
+    }
+
+    /// `props_root`: `_props` 가 있는 폴더 (사용자 폴더의 캐릭터도 번들의 소품을 쓰게 따로 받는다).
+    pub fn load_dir_with(dir: &Path, props_root: Option<&Path>) -> Result<Self, Box<dyn std::error::Error>> {
         let text = std::fs::read_to_string(dir.join("manifest.toml"))
             .map_err(|e| format!("{}: {e}", dir.join("manifest.toml").display()))?;
         let mut manifest: Manifest = toml::from_str(&text)?;
         manifest.dir = dir.to_path_buf();
-        if let Some(root) = dir.parent() {
+        if let Some(root) = props_root {
             manifest.catalog = crate::desk::Catalog::load_in(root)?;
             for p in &manifest.catalog.props {
                 if manifest.catalog.layer_path(&p.id).is_file() {
