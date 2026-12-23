@@ -4,7 +4,7 @@
 새 상품이 거의 안 나올 때까지 돈다. 판정은 classify.py (상품명 키워드), local/overrides.json 이 있으면 그게 우선.
 결과는 local/results.json 에 상품명별로 남고, 결과가 확정된 상품은 다시 열지 않는다.
 
-사용: apply.py [--limit N] [--only 상품명일부] [--passes N]
+사용: apply.py [--fast] [--limit N] [--only 상품명일부] [--passes N]
 """
 import re
 import sys
@@ -23,6 +23,7 @@ OVERRIDES = load_json(LOCAL / "overrides.json", {})
 results = load_json(RESULTS, {})
 limit = int(sys.argv[sys.argv.index("--limit") + 1]) if "--limit" in sys.argv else 9999
 passes = int(sys.argv[sys.argv.index("--passes") + 1]) if "--passes" in sys.argv else 30
+fast = "--fast" in sys.argv
 deep = "--deep" in sys.argv  # 패스마다 목록 끝(더보기 포함)까지 훑는다
 only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
 FINAL = ("신청 완료", "이미 신청됨", "맞는 사이즈 없음", "제외", "질문", "신청 불가")
@@ -103,6 +104,24 @@ def option_nodes(ns, dropdown_top):
     return sorted(out, key=lambda x: x[1][1])
 
 
+def select_option(opts, p):
+    texts = [t for t, _ in opts]
+    cand = [(t, b) for t, b in opts if "품절" not in t and not any(w in t for w in p.get("avoid", []))]
+    if p["mode"] == "size":
+        fit = [(t, b) for t, b in cand if SIZE_RE.search(t) or SHOE_RE.search(t)
+               or (p.get("free_ok") and FREE_RE.search(t))]
+        if not fit and p.get("free_ok") and not any(SIZE_LIKE.search(t) for t in texts):
+            fit = cand  # 사이즈 구분이 없는 단일 사이즈 소품
+        if not fit and p.get("fallback"):
+            fit = sorted(cand, key=size_rank)  # 기준에 맞는 게 없으면 가장 큰 옵션
+        if not fit:
+            return "맞는 사이즈 없음: " + " | ".join(texts)
+        cand = fit
+    if not cand:
+        return "고를 옵션 없음: " + " | ".join(texts)
+    return cand[0]
+
+
 def choose_option(name, p):
     """옵션 시트에서 옵션을 고른다. 고른 옵션 문자열 목록, 또는 사유 문자열(실패)."""
     picked = []
@@ -115,28 +134,119 @@ def choose_option(name, p):
         opts = option_nodes(nodes(), dd[1])
         if not opts:
             return "옵션 목록을 못 읽음"
-        texts = [t for t, _ in opts]
-        cand = [(t, b) for t, b in opts if "품절" not in t and not any(w in t for w in p.get("avoid", []))]
-        if p["mode"] == "size":
-            fit = [(t, b) for t, b in cand if SIZE_RE.search(t) or SHOE_RE.search(t)
-                   or (p.get("free_ok") and FREE_RE.search(t))]
-            if not fit and p.get("free_ok") and not any(SIZE_LIKE.search(t) for t in texts):
-                fit = cand  # 사이즈 구분이 없는 단일 사이즈 소품
-            if not fit and p.get("fallback"):
-                fit = sorted(cand, key=size_rank)  # 기준에 맞는 게 없으면 가장 큰 옵션
-            if not fit:
-                return "맞는 사이즈 없음: " + " | ".join(texts)
-            cand = fit
-        if not cand:
-            return "고를 옵션 없음: " + " | ".join(texts)
-        t, b = cand[0]
+        choice = select_option(opts, p)
+        if isinstance(choice, str):
+            return choice
+        t, b = choice
         tap(b)
         picked.append(t)
         time.sleep(1.0)
     return picked
 
 
+def ready(ns, label, left=None):
+    return next((b for t, b, a in ns if t == label and (left is None or b[0] == left)
+                 and b[3] > b[1] and a.get("enabled") != "false"), None)
+
+
+def process_fast(name, p):
+    started = time.monotonic()
+    deadline = started + 8
+    stage = "상세"
+    picked = []
+    wish_sent = False
+    detail_seen = False
+    last_wish = None
+    sheet_time = started
+    dropdown = None
+    previous = None
+    while time.monotonic() < min(deadline, started + 18):
+        ns = nodes()
+        labels = {t for t, _, _ in ns}
+        if stage == "상세":
+            title = next((t[4:].strip() for t in labels if t.startswith("상품명:")), "")
+            if title and " ".join(title.split()) != " ".join(name.split()):
+                log("상세 상품명 불일치:", title[:40])
+                break
+            if title and any(t.startswith("이미 신청한 체험단") for t in labels):
+                record(name, "이미 신청됨")
+                return back_to_list()
+            b = ready(ns, DETAIL_APPLY, 232)
+            if title and b and detail_seen:
+                tap(b)
+                stage = "선택"
+                deadline = time.monotonic() + 8
+            detail_seen = bool(title and b)
+        elif stage == "선택":
+            wish = ready(ns, "위시에 담고 신청하기")
+            if "친구에게 공개 위시로 추가하기" in labels:
+                wish = wish or ready(ns, "동의하기")
+            dd = ready(ns, "옵션을 선택해주세요")
+            submit = ready(ns, "신청 완료하기")
+            sheet = ready(ns, DETAIL_APPLY, 64)
+            if wish and wish != last_wish:
+                last_wish = wish
+                continue
+            if wish and not wish_sent and wish[3] - wish[1] > 100:
+                tap(wish)
+                wish_sent = True
+            elif not wish_sent and ready(ns, DETAIL_APPLY, 232) and deadline - time.monotonic() < 6.8:
+                stage = "상세"
+                detail_seen = False
+            elif dd and not wish and len(picked) < 3:
+                dropdown = dd
+                tap(dd)
+                previous = None
+                stage = "옵션"
+            elif sheet and not dd and "목록보기" not in labels and sheet[1] >= 2600:
+                tap(sheet)
+                sheet_time = time.monotonic()
+                stage = "신청"
+            elif submit:
+                stage = "신청"
+        elif stage == "옵션":
+            opts = option_nodes(ns, dropdown[1])
+            if opts and opts == previous:
+                choice = select_option(opts, p)
+                if isinstance(choice, str):
+                    status = "맞는 사이즈 없음" if choice.startswith("맞는 사이즈") else "확인 필요"
+                    record(name, status, detail=choice)
+                    return back_to_list()
+                text, b = choice
+                tap(b)
+                picked.append(text)
+                stage = "옵션 반영"
+            previous = opts
+        elif stage == "옵션 반영":
+            if not option_nodes(ns, dropdown[1]):
+                stage = "선택"
+        elif stage == "신청":
+            b = ready(ns, "신청 완료하기")
+            if not b and (sheet_retry := ready(ns, DETAIL_APPLY, 64)):
+                if "목록보기" not in labels and time.monotonic() - sheet_time > 1:
+                    tap(sheet_retry)
+                    sheet_time = time.monotonic()
+            if b and "신청 상품정보" in labels and "목록보기" not in labels:
+                tap(b)
+                stage = "완료"
+                deadline = time.monotonic() + 8
+        elif stage == "완료" and "체험단 신청이 완료되었습니다." in labels:
+            record(name, "신청 완료", option=picked)
+            log("처리 시간", round(time.monotonic() - started, 2))
+            d(text="닫기", className="android.widget.Button").click()
+            for _ in range(12):
+                time.sleep(0.1)
+                if on_list():
+                    return
+            return back_to_list()
+        time.sleep(0.06)
+    record(name, "확인 필요", detail=stage, option=picked)
+    back_to_list()
+
+
 def process(name, p):
+    if fast:
+        return process_fast(name, p)
     state, ns = detail_state()
     title = next((lbl[4:] for lbl, _, _ in ns if lbl.startswith("상품명:")), "")
     if title and title.strip() != name.strip():
@@ -214,7 +324,10 @@ def clip_tap(b):
 
 
 def done(n):
-    return str(results.get(n, {}).get("status", "")).startswith(FINAL)
+    row = results.get(n, {})
+    if fast and row.get("button") == "timeout":
+        return False
+    return str(row.get("status", "")).startswith(FINAL)
 
 
 def one_pass():
@@ -223,9 +336,14 @@ def one_pass():
     open_trial_tab()
     to_top()
     stale, blank, seen, new_names, handled, dead_more = 0, 0, set(), 0, 0, 0
+    last_vis = None
     tried = set()  # 확인 필요로 끝난 상품을 같은 패스에서 끝없이 다시 열지 않는다
     while limit > 0:
-        vis = cards()
+        snapshot = nodes() if fast else None
+        vis = cards(snapshot) if fast else cards()
+        if fast and not vis and not ready(snapshot, "더보기") and not on_list():
+            back_to_list()
+            continue
         new = [n for n, _ in vis if n not in seen]
         seen.update(new)
         for n in new:
@@ -250,7 +368,7 @@ def one_pass():
                     log("오류:", repr(e)[:200])
                     fails = results.get(n, {}).get("fails", 0) + 1
                     results[n] = {**results.get(n, {}), "fails": fails}
-                    if fails >= 2:
+                    if fails >= 2 and not done(n):
                         record(n, "확인 필요", detail="오류 반복: " + repr(e)[:150])
                     for _ in range(5):
                         if on_list():
@@ -265,14 +383,22 @@ def one_pass():
                 break
         if clicked:
             continue
-        more = any_label("더보기")
+        more = ready(snapshot, "더보기") if fast else any_label("더보기")
         if new:
             dead_more = 0
         if more is not None and (not new or deep) and dead_more < 3:  # 눌러도 안 늘어나는 더보기 무한 반복 방지
             dead_more += 1
-            more.click()
+            if fast:
+                tap(more)
+            else:
+                more.click()
             time.sleep(2)
             continue
+        if fast and vis and not new and not todo and more is None and stale >= 2:
+            # 동일 위치에서 끝에 도달했는지 다시 확인한다.
+            if vis == last_vis:
+                break
+        last_vis = vis
         if not vis:
             blank += 1  # 맨 위 배너 구간
             if blank >= 8:
@@ -282,7 +408,12 @@ def one_pass():
             stale = 0 if new or todo else stale + 1
             if stale >= (60 if deep else 3):
                 break
-        scroll_down()
+        if fast:
+            # 손을 떼기 직전 잠시 정지해 관성 스크롤로 상품을 건너뛰지 않는다.
+            d.swipe_points([(720, 2280), (720, 750), (720, 749)], duration=0.085)
+            time.sleep(0.12)
+        else:
+            scroll_down()
     log(f"패스 끝: 목록 {len(seen)}개, 새 상품 {new_names}개, 처리 {handled}개")
     return new_names, handled
 

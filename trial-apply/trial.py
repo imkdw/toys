@@ -157,10 +157,10 @@ def open_trial_tab():
         raise WrongScreen("체험단 탭을 열지 못함")
 
 
-def cards():
+def cards(snapshot=None):
     """화면에 보이는 상품 카드 [(name, bounds)] (중복 제거, 위에서 아래)."""
     seen, out = set(), []
-    for label, b, a in nodes():
+    for label, b, a in (nodes() if snapshot is None else snapshot):
         if a.get("clickable") == "true" and b[0] in CARD_LEFTS and b[2] - b[0] == 640 and label:
             if label not in seen:
                 seen.add(label)
