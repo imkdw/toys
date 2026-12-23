@@ -18,6 +18,7 @@ export interface SlackCandidates {
 }
 
 export async function readSlackCandidates(ctx: Context): Promise<SlackCandidates> {
+  if (!ctx.ids.candidates) return { candidates: [], commit: () => undefined };
   const cursor = ctx.store.getMeta(CURSOR) ?? slackTs(new Date(ctx.now().getTime() - days(3)));
   const messages = (await ctx.slack.history(ctx.ids.candidates, cursor))
     .filter((m) => m.ts > cursor)

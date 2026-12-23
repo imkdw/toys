@@ -77,10 +77,10 @@ export class Surveys {
     return this.active().filter((site) => site.requested_at && kstDate(new Date(site.requested_at)) === today).length;
   }
 
-  markRequested(site: SurveySite, ts: string): void {
+  markRequested(site: SurveySite, worker: Worker, ts: string): void {
     this.db
-      .prepare('UPDATE survey_sites SET requested_at = ?, request_ts = ?, idle = ? WHERE event_id = ?')
-      .run(this.now().toISOString(), ts, site.idle + Number(isUnanswered(site)), site.event_id);
+      .prepare('UPDATE survey_sites SET worker = ?, requested_at = ?, request_ts = ?, idle = ? WHERE event_id = ?')
+      .run(worker, this.now().toISOString(), ts, site.idle + Number(isUnanswered(site)), site.event_id);
   }
 
   answer(site: SurveySite, outcome: SurveyOutcome, note: string | null, replyTs: string | null): void {

@@ -53,13 +53,15 @@ export type Settings = z.infer<typeof settingsSchema>;
 
 const slackId = (prefix: string) => z.string().regex(new RegExp(`^${prefix}[A-Z0-9]+$`));
 
+const optionalChannel = z.union([slackId('C'), z.literal('')]).default('');
+
 const envSchema = z.object({
   SLACK_BOT_TOKEN: z.string().startsWith('xoxb-'),
-  CHANNEL_CANDIDATES: slackId('C'),
-  CHANNEL_QUEUE: slackId('C'),
+  CHANNEL_CANDIDATES: optionalChannel,
+  CHANNEL_QUEUE: optionalChannel,
   CHANNEL_PICKLE: slackId('C'),
-  CHANNEL_MUSE: slackId('C'),
-  CHANNEL_BIRD: z.union([slackId('C'), z.literal('')]).default(''),
+  CHANNEL_MUSE: optionalChannel,
+  CHANNEL_BIRD: optionalChannel,
   CHANNEL_REPORT: slackId('C'),
   CHANNEL_TALK: slackId('C'),
   CHANNEL_RADAR: slackId('C'),
@@ -86,6 +88,9 @@ export interface SlackIds {
   pickleApp: string;
 }
 
+export const requestChannels = (ids: SlackIds): string[] =>
+  [...new Set([ids.queue, ...Object.values(ids.workerQueue)])].filter((channel) => channel !== '');
+
 export interface Config {
   settings: Settings;
   slackToken: string;
@@ -107,6 +112,7 @@ export function loadConfig(): Config {
   }
   const env = parsed.data;
   const settings = loadSettings();
+  if (!env.CHANNEL_MUSE) settings.workerShares.뮤즈 = 0;
   if (!env.CHANNEL_BIRD) settings.workerShares.버드 = 0;
   return {
     settings,
@@ -116,7 +122,7 @@ export function loadConfig(): Config {
     ids: {
       candidates: env.CHANNEL_CANDIDATES,
       queue: env.CHANNEL_QUEUE,
-      workerQueue: { 피클: env.CHANNEL_PICKLE, 뮤즈: env.CHANNEL_MUSE, 버드: env.CHANNEL_BIRD || env.CHANNEL_QUEUE },
+      workerQueue: { 피클: env.CHANNEL_PICKLE, 뮤즈: env.CHANNEL_MUSE, 버드: env.CHANNEL_BIRD },
       report: env.CHANNEL_REPORT,
       talk: env.CHANNEL_TALK,
       radar: env.CHANNEL_RADAR,

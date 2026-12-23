@@ -1,10 +1,11 @@
 import { reportProblem, type Context } from '../context.ts';
+import { requestChannels } from '../config.ts';
 import { canTransition } from '../db/repository.ts';
 import type { SlackMessage } from '../shared/slack.ts';
 import { days, hours, slackTs } from '../shared/time.ts';
 import type { EventRow } from '../types.ts';
 import { isChecked, parseCommand, parseHandoff, parseReply, parseResult, parseSurvey } from './messages.ts';
-import { channelOf } from './publisher.ts';
+import { channelOf, isActive } from './publisher.ts';
 import { registerIfPanel, syncSurveys } from './surveys.ts';
 
 type Outcome = 'done' | 'reposted';
@@ -43,6 +44,10 @@ function applyWorker(ctx: Context, event: EventRow, reply: SlackMessage): Outcom
   const handoff = parseReply(reply.text ?? '');
   if (handoff?.kind === 'handoff') {
     if (event.worker && event.worker !== '뮤즈' && handoff.note === '영상 제출' && ctx.store.get(event.id).status === 'queued') {
+      if (!isActive(ctx, '뮤즈')) {
+        ctx.store.transition(event.id, 'failed', '영상 제출 불가', { video_required: 1 });
+        return 'done';
+      }
       ctx.store.transition(event.id, 'approved', '영상 제출', { worker: '뮤즈', video_required: 1, queue_ts: null });
       return 'reposted';
     }
@@ -139,7 +144,7 @@ export async function sync(ctx: Context): Promise<void> {
   const since = new Date(ctx.now().getTime() - days(ctx.settings.replyLookbackDays));
   const requests = new Map<string, SlackMessage>();
   const posted: SlackMessage[] = [];
-  for (const channel of new Set([ctx.ids.queue, ...Object.values(ctx.ids.workerQueue)])) {
+  for (const channel of requestChannels(ctx.ids)) {
     for (const message of await ctx.slack.history(channel, slackTs(since))) {
       if (fromWorker(ctx, message)) posted.push(message);
       requests.set(message.ts, message);

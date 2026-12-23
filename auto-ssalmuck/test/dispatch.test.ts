@@ -231,6 +231,7 @@ test('뮤즈가 넘긴 요청은 피클 채널에 한 번만 다시 올린다', 
   h.ctx.settings.workerShares.피클 = 0;
   const id = seed(h, 1);
   await publish(h.ctx);
+  h.ctx.settings.workerShares.피클 = 1;
   h.slack.write(SPLIT.뮤즈, IDS.owner, `HANDOFF ${id} 파일 첨부 불가`);
   for (let i = 0; i < 2; i++) {
     await sync(h.ctx);
@@ -248,6 +249,7 @@ test('완료 이모지와 스레드 사유만으로 결과를 반영한다', asy
   h.ctx.settings.workerShares.피클 = 0;
   const ids = [1, 2, 3, 4, 5].map((n) => seed(h, n));
   await publish(h.ctx);
+  h.ctx.settings.workerShares.피클 = 1;
   const [done, failed, blocked, handed, strange] = ids as [string, string, string, string, string];
   const ts = (id: string) => h.store.get(id).queue_ts!;
   h.slack.react(SPLIT.뮤즈, ts(done), IDS.owner);
@@ -445,9 +447,8 @@ test('피클이 네이버 로그인 때문에 못 한 이벤트는 보관하고 
   assert.equal(h.store.get(id).status, 'skipped');
 });
 
-test('영상 제출은 배정 비율과 관계없이 뮤즈에게만 보내고 시청은 일반 배정한다', async () => {
+test('영상 제출은 뮤즈가 켜져 있으면 뮤즈에게만 보내고 시청은 일반 배정한다', async () => {
   const h = splitHarness();
-  h.ctx.settings.workerShares.뮤즈 = 0;
   h.ctx.ask = async (q) => q.schema.parse(verdict({ videoRequired: q.prompt.includes('영상 공모전') }));
   await intake(h.ctx, 'codex', [
     candidate({ title: '영상 공모전' }),
@@ -465,9 +466,27 @@ test('영상 제출은 배정 비율과 관계없이 뮤즈에게만 보내고 �
   assert.equal(h.slack.messages(SPLIT.피클).length, 1);
 });
 
-test('피클이 뒤늦게 확인한 영상 제출 건을 뮤즈에게 한 번만 넘긴다', async () => {
+test('피클만 켜져 있으면 영상, 재시도, 설문까지 모두 피클에게만 보낸다', async () => {
   const h = splitHarness();
   h.ctx.settings.workerShares.뮤즈 = 0;
+  const [video, retried, panel, unable] = [seed(h, 4), seed(h, 3), seed(h, 2), seed(h, 1)] as [string, string, string, string];
+  h.store.update(video, { video_required: 1, worker: '뮤즈' });
+  h.store.update(retried, { worker: '버드' });
+  h.store.surveys.register(panel, 'https://panel.example/', '뮤즈');
+  await publish(h.ctx);
+  await requestSurveys(h.ctx);
+  for (const id of [video, retried, panel, unable]) assert.equal(h.store.get(id).worker, '피클');
+  assert.equal(h.store.surveys.find(panel)!.worker, '피클');
+  assert.equal(h.slack.messages(SPLIT.피클).length, 5);
+  h.slack.reply(SPLIT.피클, h.store.get(unable).queue_ts!, IDS.pickle, '넘김 영상 제출');
+  await sync(h.ctx);
+  await publish(h.ctx);
+  assert.equal(h.store.get(unable).status, 'failed');
+  assert.equal(h.slack.messages(SPLIT.뮤즈).length + h.slack.messages(SPLIT.버드).length, 0);
+});
+
+test('피클이 뒤늦게 확인한 영상 제출 건을 뮤즈에게 한 번만 넘긴다', async () => {
+  const h = splitHarness();
   const id = seed(h, 1);
   await publish(h.ctx);
   h.slack.reply(SPLIT.피클, h.store.get(id).queue_ts!, IDS.pickle, '넘김 영상 제출');
@@ -490,4 +509,23 @@ test('게시 한도가 좁아도 마감 시각이 재시도와 점수보다 우�
     await publish(h.ctx);
     assert.equal(h.store.get(id).status, 'queued');
   }
+});
+
+test('없앤 채널은 읽지 않고 피클 채널만으로 동기화하고 게시한다', async () => {
+  const h = splitHarness();
+  h.ctx.settings.workerShares.뮤즈 = 0;
+  h.ctx.ids = { ...h.ctx.ids, candidates: '', queue: '', workerQueue: { 피클: SPLIT.피클, 뮤즈: '', 버드: '' } };
+  const history = h.slack.history.bind(h.slack);
+  const read: string[] = [];
+  h.slack.history = async (channel, oldest) => {
+    read.push(channel);
+    return history(channel, oldest);
+  };
+  const id = seed(h, 1);
+  await execute(h.ctx, 'process', ['muse', 'sync', 'drain']);
+  h.slack.react(SPLIT.피클, h.store.get(id).queue_ts!, IDS.pickle);
+  await sync(h.ctx);
+  assert.equal(h.store.get(id).status, 'applied');
+  assert.deepEqual([...new Set(read)], [SPLIT.피클]);
+  assert.deepEqual(h.ctx.problems, []);
 });

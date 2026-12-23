@@ -1,3 +1,4 @@
+import { requestChannels } from '../config.ts';
 import type { Context } from '../context.ts';
 import { escapeText, plainText } from '../shared/slack.ts';
 import { slackTs } from '../shared/time.ts';
@@ -20,8 +21,7 @@ export async function relayWorkers(ctx: Context): Promise<void> {
     return;
   }
   const authors = [ctx.ids.pickle, ctx.ids.owner];
-  const channels = [...new Set([ctx.ids.queue, ...Object.values(ctx.ids.workerQueue)])];
-  const posts = (await Promise.all(channels.map((channel) => ctx.slack.history(channel, cursor))))
+  const posts = (await Promise.all(requestChannels(ctx.ids).map((channel) => ctx.slack.history(channel, cursor))))
     .flat()
     .filter((m) => m.ts > cursor && LABEL.test(m.text ?? ''))
     .filter((m) => authors.includes(m.user ?? '') || (m.app_id ?? m.bot_profile?.app_id) === ctx.ids.pickleApp)

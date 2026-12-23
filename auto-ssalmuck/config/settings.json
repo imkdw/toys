@@ -1,5 +1,5 @@
 {
-  "workerShares": { "피클": 1, "뮤즈": 1, "버드": 1 },
+  "workerShares": { "피클": 1, "뮤즈": 0, "버드": 0 },
   "surveySitesPerDay": 40,
   "naverPerDay": 20,
   "dailyLimit": 10000,

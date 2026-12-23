@@ -10,23 +10,28 @@ const PAUSED = 'paused';
 export const isPaused = (ctx: Context): boolean => ctx.store.getMeta(PAUSED) === 'true';
 export const setPaused = (ctx: Context, paused: boolean): void => ctx.store.setMeta(PAUSED, String(paused));
 
-const recentPosts = (ctx: Context, channel: string): Promise<SlackMessage[]> =>
-  ctx.slack.history(channel, slackTs(new Date(ctx.now().getTime() - days(14))));
+const postsSince = async (ctx: Context, channel: string, age: number): Promise<SlackMessage[]> =>
+  channel ? ctx.slack.history(channel, slackTs(new Date(ctx.now().getTime() - days(age)))) : [];
 
 export const channelOf = (ctx: Context, event: EventRow): string =>
   event.worker ? ctx.ids.workerQueue[event.worker] : ctx.ids.queue;
+
+export const isActive = (ctx: Context, worker: Worker): boolean => ctx.settings.workerShares[worker] > 0;
 
 function nextWorker(ctx: Context): Worker {
   const assigned = ctx.store.assignedToday();
   const shares = ctx.settings.workerShares;
   const load = (worker: Worker): number => assigned[worker] / shares[worker];
-  return WORKERS.filter((worker) => shares[worker] > 0).reduce((least, worker) => (load(worker) < load(least) ? worker : least));
+  return WORKERS.filter((worker) => isActive(ctx, worker)).reduce((least, worker) => (load(worker) < load(least) ? worker : least));
 }
+
+export const activeWorker = (ctx: Context, preferred: Worker | null): Worker =>
+  preferred && isActive(ctx, preferred) ? preferred : nextWorker(ctx);
 
 async function redistribute(ctx: Context): Promise<void> {
   const unassigned = ctx.store.byStatus('queued').filter((e) => e.worker === null);
   if (unassigned.length === 0) return;
-  const posts = await ctx.slack.history(ctx.ids.queue, slackTs(new Date(ctx.now().getTime() - days(ctx.settings.replyLookbackDays))));
+  const posts = await postsSince(ctx, ctx.ids.queue, ctx.settings.replyLookbackDays);
   const started = new Set(posts.map((m) => parseStart(m.text ?? '')));
   for (const event of unassigned) {
     if (!started.has(event.id)) ctx.store.transition(event.id, 'approved', null, { queue_ts: null });
@@ -59,7 +64,7 @@ async function publishQueue(ctx: Context): Promise<void> {
   const interrupted = ctx.store.byStatus('publishing');
   if (interrupted.length > 0) {
     const posts = new Map<string, SlackMessage[]>();
-    for (const channel of new Set(interrupted.map((e) => channelOf(ctx, e)))) posts.set(channel, await recentPosts(ctx, channel));
+    for (const channel of new Set(interrupted.map((e) => channelOf(ctx, e)))) posts.set(channel, await postsSince(ctx, channel, 14));
     for (const event of interrupted) {
       const ts = findPosted(posts.get(channelOf(ctx, event))!, ctx.ids.manager, event);
       if (ts) markQueued(ctx, event, ts);
@@ -75,7 +80,7 @@ async function publishQueue(ctx: Context): Promise<void> {
     .filter((e) => !expiresTooSoon(e.deadline_at ? new Date(e.deadline_at) : null, ctx.now(), ctx.settings.minHoursLeft))
     .sort((a, b) => byDeadline(a, b) || Number(b.attempt > 1) - Number(a.attempt > 1) || (b.score ?? 0) - (a.score ?? 0));
   for (const event of ready.slice(0, room)) {
-    ctx.store.transition(event.id, 'publishing', null, { worker: event.video_required ? '뮤즈' : event.worker ?? nextWorker(ctx) });
+    ctx.store.transition(event.id, 'publishing', null, { worker: activeWorker(ctx, event.video_required ? '뮤즈' : event.worker) });
     await deliver(ctx, ctx.store.get(event.id));
   }
 }

@@ -4,7 +4,7 @@ import { escapeText, type SlackMessage } from '../shared/slack.ts';
 import { kstDate } from '../shared/time.ts';
 import type { EventRow, Worker } from '../types.ts';
 import { clip, isChecked, parseCommand, parseReply, parseSurvey } from './messages.ts';
-import { isPaused } from './publisher.ts';
+import { activeWorker, isPaused } from './publisher.ts';
 
 const JOINED = /^설문 패널/;
 
@@ -66,7 +66,8 @@ export async function requestSurveys(ctx: Context): Promise<void> {
   if (isPaused(ctx) || !ctx.pickleEnabled) return;
   const room = Math.max(0, ctx.settings.surveySitesPerDay - ctx.store.surveys.requestedToday());
   for (const site of ctx.store.surveys.due().slice(0, room)) {
-    const ts = await ctx.slack.post(ctx.ids.workerQueue[site.worker], surveyMessage(site, ctx.now()));
-    ctx.store.surveys.markRequested(site, ts);
+    const worker = activeWorker(ctx, site.worker);
+    const ts = await ctx.slack.post(ctx.ids.workerQueue[worker], surveyMessage(site, ctx.now()));
+    ctx.store.surveys.markRequested(site, worker, ts);
   }
 }

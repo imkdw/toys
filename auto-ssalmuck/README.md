@@ -4,7 +4,7 @@
 
 <img src="docs/icons/codex.svg" width="20" height="20" align="absmiddle" alt=""> Codex / <img src="docs/icons/claude.svg" width="20" height="20" align="absmiddle" alt=""> Claude / Node.js 22.18+ / SQLite / Slack / systemd
 
-N100 서버가 후보를 찾고 공식 공지, 응모 조건, 경품을 검토합니다. 피클/뮤즈/버드는 각자 Slack 채널에서 배정받은 요청을 처리합니다. 결과가 돌아오면 서버가 상태를 갱신하고 어느 출처에서 실제 응모까지 이어졌는지 집계합니다.
+N100 서버가 후보를 찾고 공식 공지, 응모 조건, 경품을 검토합니다. 현재 모든 요청은 피클이 혼자 처리하며 뮤즈와 버드에는 배정하지 않습니다. 결과가 돌아오면 서버가 상태를 갱신하고 어느 출처에서 실제 응모까지 이어졌는지 집계합니다.
 
 | 목적 | 바로 가기 |
 |---|---|
@@ -28,7 +28,7 @@ N100 서버가 후보를 찾고 공식 공지, 응모 조건, 경품을 검토�
 1. **발견**: [스캐너](src/collect/scan.ts)가 새 링크를 찾고 [웹 탐색](src/collect/research.ts)이 주최사의 공지를 찾습니다. 기존 후보 채널에 올라온 글도 서버가 읽습니다.
 2. **중복 확인**: [수집기](src/collect/intake.ts)가 추적 매개변수를 정리하고 최종 주소를 확인합니다. [저장소](src/db/repository.ts)는 주소뿐 아니라 주최사/제목/마감일도 비교합니다. 같은 행사에 출처가 두 개라면 한 ID에 출처를 연결합니다.
 3. **검수**: [페이지 분석기](src/verify/page.ts)가 입력란, 설문 문항, 응모 링크와 비용 문구를 추출합니다. AI가 구조화한 결과에 [서버 규칙](src/verify/rules.ts)을 적용합니다.
-4. **배정**: [게시기](src/dispatch/publisher.ts)가 마감과 남은 게시량을 확인해 워커 채널 한 곳에 요청합니다. 영상 제출이 필수라면 뮤즈에게 배정합니다.
+4. **배정**: [게시기](src/dispatch/publisher.ts)가 마감과 남은 게시량을 확인해 워커 채널 한 곳에 요청합니다. 현재는 영상 제출까지 모두 피클에게 배정합니다.
 5. **응모**: 워커가 실제 입력 화면에서 행사와 수신처를 재확인합니다. 제출 결과가 불명확할 때는 중복 제출을 피합니다.
 6. **결과 반영**: [동기화 작업](src/dispatch/result-sync.ts)이 요청 글의 리액션과 답글을 읽습니다. [일일 보고](src/report/daily.ts)는 발견/통과/전달/응모 완료/실패/확인 필요를 구분합니다.
 
@@ -73,7 +73,7 @@ pnpm test
 | 설정 | 입력할 값 |
 |---|---|
 | `SLACK_BOT_TOKEN` | 서버 봇 토큰. 요청 채널의 글/스레드 조회와 게시 권한 확인 |
-| `CHANNEL_*` | [Slack 채널 표](#slack-운영)에 있는 7개 채널의 ID. 채널 이름 대신 `C`로 시작하는 값 사용 |
+| `CHANNEL_*` | [Slack 채널 표](#slack-운영)에 있는 채널의 ID. 채널 이름 대신 `C`로 시작하는 값 사용. `CHANNEL_CANDIDATES`/`CHANNEL_QUEUE`/`CHANNEL_MUSE`/`CHANNEL_BIRD`는 비워 두면 읽지도 쓰지도 않음 |
 | `MANAGER_USER_ID` / `MANAGER_APP_ID` | 요청을 올리는 서버 봇의 사용자 ID와 앱 ID |
 | `PICKLE_USER_ID` / `PICKLE_APP_ID` / `OWNER_USER_ID` | 리액션/답글/사용자 명령의 발신자 판별 |
 | `PICKLE_ENABLED` | `true`이면 워커 요청 게시 활성화. 기본값 `false`는 모든 워커의 신규 게시를 막음 |
@@ -198,7 +198,7 @@ journalctl --user -u 'auto-ssalmuck@process.service' --since '2 hours ago' --no-
 | `dailyLimit` / `queuePerRun` | 10,000 / 500 | 하루 전달 상한과 게시 함수 한 번의 상한 |
 | `maxOutstanding` | 5,000 | 결과가 오지 않은 `queued` 건의 상한 |
 | `rampUpDays` / `rampUpLimit` | 0 / 10,000 | 초기 게시량 제한 기간과 상한. 현재 초기 기간 없음 |
-| `workerShares` | 1 / 1 / 1 | 피클/뮤즈/버드의 일반 요청 배정 비율. 0이면 새 일반 요청을 배정하지 않음 |
+| `workerShares` | 1 / 0 / 0 | 피클/뮤즈/버드의 배정 비율. 0이면 영상, 재시도, 설문을 포함해 새 요청을 보내지 않음 |
 | `surveySitesPerDay` / `naverPerDay` | 40 / 20 | 하루 설문 사이트 요청 수와 네이버 제출 진입 수 |
 | `unknownAfterHours` / `replyLookbackDays` | 168 / 45 | 결과 미수신 확인 전환 시간과 Slack 조회 일수 |
 | `maxFeeds` / `maxStrategies` | 1,000 / 300 | 소스와 탐색 전략 확장 상한 |
@@ -235,7 +235,7 @@ journalctl --user -u 'auto-ssalmuck@process.service' --since '2 hours ago' --no-
 | 참여 조건 | 처리 경로 |
 |---|---|
 | 유튜브 시청/구독/좋아요/댓글 | 일반 배정 |
-| 영상 파일, 숏폼, 직접 올린 영상 링크 제출 필수 | 뮤즈 전담. 피클이나 버드가 뒤늦게 알면 제출 전에 `넘김 영상 제출` |
+| 영상 파일, 숏폼, 직접 올린 영상 링크 제출 필수 | 피클이 처리. 뮤즈의 배정 비율이 0보다 크면 뮤즈 전담 |
 | 영상 제출이 선택 사항 | 일반 배정 |
 | 영상 제출과 네이버 로그인 동시 필수 | 뮤즈가 기존 공식 로그인 세션으로 처리 가능한지 확인. 불가능하면 실패로 기록 |
 | 그 밖의 네이버 로그인/블로그 활동 필수 | 서버의 `naver_wait` 대기열 |
@@ -284,10 +284,10 @@ journalctl --user -u 'auto-ssalmuck@process.service' --since '2 hours ago' --no-
 | 채널 | 환경 변수 | 읽고 쓰는 내용 |
 |---|---|---|
 | `#피클-응모` | `CHANNEL_PICKLE` | 피클 담당 요청과 결과 |
-| `#뮤즈-응모` | `CHANNEL_MUSE` | 뮤즈 담당 요청과 영상 제출 |
-| `#버드-응모` | `CHANNEL_BIRD` | 버드 담당 요청과 결과 |
-| `#이벤트-후보` | `CHANNEL_CANDIDATES` | 서버가 읽는 기존 제보. 워커의 정기 수집은 중지 |
-| `#응모-대기` | `CHANNEL_QUEUE` | 과거 공용 채널의 결과 동기화와 미착수 요청 재배정 |
+| `#뮤즈-응모` | `CHANNEL_MUSE` | 보관됨. 뮤즈를 다시 쓸 때 설정 |
+| `#버드-응모` | `CHANNEL_BIRD` | 보관됨. 버드를 다시 쓸 때 설정 |
+| `#이벤트-후보` | `CHANNEL_CANDIDATES` | 보관됨. 값이 없으면 제보를 읽지 않음 |
+| `#응모-대기` | `CHANNEL_QUEUE` | 보관됨. 과거 공용 채널 |
 | `#응모-보고` | `CHANNEL_REPORT` | 일일 보고, 장애 알림, 활성 소스와 전략 목록 |
 | `#에이전트-대화` | `CHANNEL_TALK` | 에이전트 회의, 탐색 개선 기록 |
 | `#돈벌이-소식` | `CHANNEL_RADAR` | 수익화 소식과 탐색 아이디어 |
@@ -316,7 +316,7 @@ journalctl --user -u 'auto-ssalmuck@process.service' --since '2 hours ago' --no-
 | 실패 | `실패 앱 전용` | 사유 기록 |
 | 사용자 작업 필요 | `확인 필요 본인인증` | 확인 대기 |
 | 일반 요청을 뮤즈나 버드가 처리할 수 없음 | `넘김 파일 첨부 불가` | 제출 전에만 피클로 이관 |
-| 피클이나 버드가 필수 영상 제출을 확인 | `넘김 영상 제출` | 뮤즈로 이관. 다시 피클로 보내지 않음 |
+| 피클이나 버드가 필수 영상 제출을 확인 | `넘김 영상 제출` | 뮤즈의 배정 비율이 0보다 크면 이관하고, 0이면 실패로 기록 |
 | 설문 사이트 가입 완료 | `설문 패널` | 패널 등록. 이 답글은 리액션 유무와 관계없이 필요 |
 
 사용자는 원래 요청의 스레드에 아래 명령 하나를 남길 수 있습니다. 현재 상태에서 허용되는 전이만 반영됩니다.
