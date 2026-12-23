@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Ask } from '../src/shared/ai.ts';
 import { hasNewTalk, meet, talk } from '../src/talk/index.ts';
-import { relayPickle } from '../src/talk/relay.ts';
+import { relayWorkers } from '../src/talk/relay.ts';
 import { PERSONAS } from '../src/talk/personas.ts';
 import { harness, IDS } from './helpers.ts';
 
@@ -52,19 +52,30 @@ test('회의는 두 바퀴 돌고 교훈을 남기며 하루 상한을 지킨다
 
 test('피클이 응모 대기 채널에 남긴 말은 대화 채널로 한 번만 옮긴다', async () => {
   const { h, prompts } = talking({ message: null, lesson: null });
-  await relayPickle(h.ctx);
+  await relayWorkers(h.ctx);
   await hasNewTalk(h.ctx);
   h.advance(1000);
   h.slack.write(IDS.queue, IDS.owner, '[피클] 캡차에서 막혔어요\n<!channel>');
   h.slack.write(IDS.queue, 'USTRANGER', '[피클] 가짜');
   h.slack.write(IDS.queue, IDS.owner, 'RESULT EVT-000001 APPLIED');
-  await relayPickle(h.ctx);
-  await relayPickle(h.ctx);
+  await relayWorkers(h.ctx);
+  await relayWorkers(h.ctx);
   assert.equal(h.slack.messages(IDS.talk).length, 1);
   assert.ok(!h.slack.messages(IDS.talk)[0]!.text!.includes('<!channel>'));
   assert.equal(await hasNewTalk(h.ctx), true);
   await talk(h.ctx);
   assert.equal(prompts.length, PERSONAS.length);
+});
+
+test('뮤즈가 응모 대기 채널에 남긴 말도 뮤즈 이름으로 옮긴다', async () => {
+  const { h } = talking({ message: null, lesson: null });
+  await relayWorkers(h.ctx);
+  h.advance(1000);
+  h.slack.write(IDS.queue, IDS.owner, '[뮤즈] 오늘 30건 신청');
+  await relayWorkers(h.ctx);
+  const [relayed] = h.slack.messages(IDS.talk);
+  assert.equal(relayed!.username, '뮤즈 (전달)');
+  assert.equal(relayed!.text, '오늘 30건 신청');
 });
 
 test('확장 질문만 하루 한 번 사용자를 태그한다', async () => {

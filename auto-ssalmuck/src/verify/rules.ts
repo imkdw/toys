@@ -1,9 +1,10 @@
+import { safeDestination } from './destination.ts';
 import { hours, parseDeadline } from '../shared/time.ts';
 import {
-  HUMAN_STEP_LABEL, REJECT_LABEL, type Candidate, type EventRow, type InfoField, type RejectReason, type Verdict,
+  HUMAN_STEP_LABEL, REJECT_LABEL, UNKNOWN, type Candidate, type EventRow, type InfoField, type RejectReason, type Verdict,
 } from '../types.ts';
 
-const LEFT_TO_APPLICANT: readonly RejectReason[] = ['naver_login', 'unclear_prize_or_organizer', 'daily_attendance'];
+const LEFT_TO_APPLICANT: readonly RejectReason[] = ['naver_login', 'daily_attendance'];
 const FORBIDDEN_FIELDS: readonly InfoField[] = ['id_number', 'bank_account', 'password'];
 
 export function expiresTooSoon(deadline: Date | null, now: Date, minHoursLeft: number): boolean {
@@ -12,6 +13,7 @@ export function expiresTooSoon(deadline: Date | null, now: Date, minHoursLeft: n
 
 export function prefilter(candidate: Candidate, deadline: Date | null, now: Date, minHoursLeft: number): string | null {
   if (!candidate.officialUrl.trim().toLowerCase().startsWith('https://')) return 'HTTPS 가 아닌 주소';
+  if (!safeDestination(candidate.officialUrl)) return '의심스러운 응모 주소';
   if (candidate.purchaseRequired) return REJECT_LABEL.purchase_required;
   if (expiresTooSoon(deadline, now, minHoursLeft)) return '마감이 지났거나 임박함';
   return null;
@@ -57,7 +59,8 @@ export function scoreOf(input: {
 export function decide(event: EventRow, verdict: Verdict, now: Date, minHoursLeft: number, pageRead: boolean): Decision {
   const deadline = parseDeadline(verdict.deadline) ?? (event.deadline_at ? new Date(event.deadline_at) : null);
   const winnerCount = verdict.winnerCount === null ? event.winner_count : Math.max(0, Math.round(verdict.winnerCount));
-  const seenOnPage = verdict.officialConfirmed && verdict.requiredInfo.length > 0;
+  const confirmed = verdict.officialConfirmed && !!verdict.officialSource && safeDestination(verdict.officialSource);
+  const seenOnPage = confirmed && verdict.requiredInfo.length > 0;
   const requiredInfo = [...new Set([...verdict.requiredInfo, ...(seenOnPage ? [] : event.required_info)])];
   const base = {
     deadline,
@@ -70,6 +73,18 @@ export function decide(event: EventRow, verdict: Verdict, now: Date, minHoursLef
 
   const needsNaver = verdict.rejectReasons.includes('naver_login') || /naver|네이버/i.test(event.login_provider ?? '');
   const rejects = verdict.rejectReasons.filter((r) => !LEFT_TO_APPLICANT.includes(r)).map((r) => REJECT_LABEL[r]);
+  if (verdict.eventKind !== 'restaurant_trial' && ['other', 'other_game'].includes(verdict.rewardKind)) rejects.push('대상 보상 없음');
+  if (verdict.eventKind !== 'restaurant_trial' && verdict.rewardKind === 'store_credit') rejects.push('자사 전용 적립금/크레딧');
+  if (verdict.eventKind !== 'restaurant_trial' && verdict.rewardKind === 'baby_product') rejects.push('유아용품');
+  if (!safeDestination(event.canonical_url) || !safeDestination(verdict.entryUrl ?? event.canonical_url)) rejects.push('의심스러운 응모 주소');
+  if (!confirmed) {
+    const organizer = (verdict.organizer || event.organizer).trim();
+    if (!pageRead || !organizer || organizer === UNKNOWN) rejects.push('주최사 또는 응모 페이지 미확인');
+    if (requiredInfo.some((field) => field !== 'phone') ||
+        verdict.humanSteps.some((step) => ['address', 'signup', 'identity_verification', 'third_party_consent'].includes(step))) {
+      rejects.push('공식 출처 미확인으로 개인정보 입력 제한');
+    }
+  }
   if (requiredInfo.some((f) => FORBIDDEN_FIELDS.includes(f))) rejects.push(REJECT_LABEL.sensitive_info);
   const tax = taxProblem(verdict);
   if (tax) rejects.push(tax);
@@ -79,10 +94,10 @@ export function decide(event: EventRow, verdict: Verdict, now: Date, minHoursLef
   const rejectedOutright = verdict.verdict === 'reject' && verdict.rejectReasons.length === 0;
   if (rejectedOutright || rejects.length > 0) return { ...base, status: 'rejected', reason: withNote(rejects) };
 
-  if (needsNaver) return { ...base, status: 'naver_wait', reason: withNote([REJECT_LABEL.naver_login]) };
+  if (needsNaver && !verdict.videoRequired) return { ...base, status: 'naver_wait', reason: withNote([REJECT_LABEL.naver_login]) };
 
   const work = verdict.humanSteps.map((s) => HUMAN_STEP_LABEL[s]);
-  if (!verdict.officialConfirmed) work.unshift(pageRead ? '공식 여부 확인' : '응모 페이지 확인');
+  if (!confirmed) work.unshift('공식 미확인 · 전화번호만 허용');
   if (verdict.rejectReasons.includes('daily_attendance')) work.push(REJECT_LABEL.daily_attendance);
   if (event.login_provider) work.push(`${event.login_provider} 로그인`);
   return { ...base, status: 'approved', reason: withNote(work.length > 0 ? work : ['단순 응모']) };

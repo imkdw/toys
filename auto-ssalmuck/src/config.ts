@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { WORKERS, type Worker } from './types.ts';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -23,6 +24,8 @@ const settingsSchema = z.object({
   rampUpDays: z.number().int().min(0),
   rampUpLimit: z.number().int().min(0),
   queuePerRun: z.number().int().min(0),
+  workerShares: z.record(z.enum(WORKERS), z.number().min(0)).refine((shares) => shares.피클 + shares.뮤즈 > 0),
+  surveySitesPerDay: z.number().int().min(0),
   naverPerDay: z.number().int().min(0),
   feedItemsPerRun: z.number().int().min(1),
   maxStrategies: z.number().int().min(1),
@@ -54,6 +57,9 @@ const envSchema = z.object({
   SLACK_BOT_TOKEN: z.string().startsWith('xoxb-'),
   CHANNEL_CANDIDATES: slackId('C'),
   CHANNEL_QUEUE: slackId('C'),
+  CHANNEL_PICKLE: slackId('C'),
+  CHANNEL_MUSE: slackId('C'),
+  CHANNEL_BIRD: z.union([slackId('C'), z.literal('')]).default(''),
   CHANNEL_REPORT: slackId('C'),
   CHANNEL_TALK: slackId('C'),
   CHANNEL_RADAR: slackId('C'),
@@ -69,6 +75,7 @@ const envSchema = z.object({
 export interface SlackIds {
   candidates: string;
   queue: string;
+  workerQueue: Record<Worker, string>;
   report: string;
   talk: string;
   radar: string;
@@ -99,14 +106,17 @@ export function loadConfig(): Config {
     throw new Error(`.env 확인 필요: ${parsed.error.issues.map((i) => i.path.join('.')).join(', ')}`);
   }
   const env = parsed.data;
+  const settings = loadSettings();
+  if (!env.CHANNEL_BIRD) settings.workerShares.버드 = 0;
   return {
-    settings: loadSettings(),
+    settings,
     slackToken: env.SLACK_BOT_TOKEN,
     pickleEnabled: env.PICKLE_ENABLED === 'true',
     chromium: env.CHROMIUM_BIN,
     ids: {
       candidates: env.CHANNEL_CANDIDATES,
       queue: env.CHANNEL_QUEUE,
+      workerQueue: { 피클: env.CHANNEL_PICKLE, 뮤즈: env.CHANNEL_MUSE, 버드: env.CHANNEL_BIRD || env.CHANNEL_QUEUE },
       report: env.CHANNEL_REPORT,
       talk: env.CHANNEL_TALK,
       radar: env.CHANNEL_RADAR,

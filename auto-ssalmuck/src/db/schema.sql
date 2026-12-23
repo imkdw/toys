@@ -12,8 +12,12 @@ CREATE TABLE IF NOT EXISTS events (
   status TEXT NOT NULL,
   score INTEGER,
   decision_reason TEXT,
+  official_source TEXT,
+  entry_url TEXT,
+  video_required INTEGER NOT NULL DEFAULT 0,
   attempt INTEGER NOT NULL DEFAULT 1,
   verify_attempts INTEGER NOT NULL DEFAULT 0,
+  worker TEXT,
   queue_ts TEXT,
   human_ts TEXT,
   last_reply_ts TEXT,
@@ -92,4 +96,25 @@ CREATE TABLE IF NOT EXISTS lessons (
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS survey_sites (
+  event_id TEXT PRIMARY KEY REFERENCES events(id),
+  host TEXT NOT NULL UNIQUE,
+  worker TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  idle INTEGER NOT NULL DEFAULT 0,
+  requested_at TEXT,
+  request_ts TEXT,
+  answered_at TEXT,
+  last_reply_ts TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS survey_answers (
+  id INTEGER PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id),
+  outcome TEXT NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL
 );

@@ -53,7 +53,9 @@ function setup(plan: Partial<FormPlan> = {}): { h: Harness; add: (n: number, url
       title: `폼 ${n}`, organizer: '주최사', canonicalUrl: url, prize: '커피', winnerCount: 1,
       deadline: new Date('2027-01-31T00:00:00Z'), requiredInfo: [], loginProvider: null, source: 'codex', sourceUrl: 'https://example.com/',
     });
-    h.store.transition(id, 'naver_wait', null);
+    h.store.transition(id, 'naver_wait', null, {
+      entry_url: url, official_source: 'https://example.com/notice', required_info: ['name', 'phone'],
+    });
     return id;
   };
   return { h, add };
@@ -134,6 +136,7 @@ test('블로그 글 안의 폼을 찾아가고, 먼저 할 활동이 있으면 �
   for (const [needsActivity, status] of [[false, 'applied'], [true, 'naver_wait']] as const) {
     const { h, add } = setup({ needsActivity, proceed: !needsActivity });
     const id = add(1, 'https://blog.naver.com/office/1');
+    h.store.update(id, { entry_url: 'https://form.naver.com/response/xyz' });
     let reads = 0;
     h.ctx.readPage = async (url) => {
       reads++;
@@ -207,4 +210,59 @@ test('로그인 화면이 나오면 멈춘다', async () => {
   const s = onScreen([], { url: 'https://nid.naver.com/nidlogin.login' });
   await assert.rejects(s.run(), /로그인이 풀림/);
   assert.equal(hideProfile('01012345678 홍길동', profile), '[[phone]] [[name]]');
+});
+
+test('공식 미확인 폼에서는 전화번호만 허용하고 다른 폼이나 추가 정보는 차단한다', async () => {
+  for (const mode of ['phone', 'name', 'changed'] as const) {
+    const { h, add } = setup({ answers: [
+      { index: 0, options: [1], text: '' },
+      { index: 1, options: [], text: mode === 'name' ? '[[name]]' : '[[phone]]' },
+    ] });
+    const id = add(1);
+    h.store.update(id, { official_source: null, required_info: ['phone'], ...(mode === 'changed' ? { entry_url: 'https://form.naver.com/response/2' } : {}) });
+    const form = new FakeForm(pages());
+    await applyNext(h.ctx, profile, onForm(form));
+    assert.equal(h.store.get(id).status, mode === 'phone' ? 'applied' : 'failed');
+    assert.equal(form.actions.some((v) => v.includes(profile.phone)), mode === 'phone');
+    assert.ok(!form.actions.some((v) => v.includes(profile.name)));
+  }
+  assert.equal(stateOf('https://form.naver.com.invalid/response/1', '', true), 'unknown');
+});
+
+test('다른 사이트로 이동한 뒤 개인정보를 쓰지 않는다', async () => {
+  const s = onScreen([{ actions: [writes(0, '[[phone]]')] }, { status: 'give_up' }], { url: 'https://other.example/form' });
+  await s.run();
+  assert.deepEqual(s.actions, []);
+});
+
+test('화면에 내 전화번호가 보이면 캡처 전에 중단한다', async () => {
+  const s = onScreen([{ actions: [{ type: 'capture', ref: -1, text: '', final: false }] }]);
+  s.h.store.update(s.id, { official_source: 'https://example.com/notice' });
+  await s.run();
+  assert.match(s.h.store.get(s.id).decision_reason!, /캡처/);
+});
+
+test('뒤에 인증번호를 요구하는 문항이 있으면 앞의 전화번호도 입력하지 않는다', async () => {
+  const { h, add } = setup();
+  const id = add(1);
+  const form = new FakeForm([[
+    question({ index: 1, title: '연락처', kind: 'text' }),
+    question({ index: 2, title: '인증번호', kind: 'text' }),
+  ]]);
+  await applyNext(h.ctx, profile, onForm(form));
+  assert.equal(h.store.get(id).status, 'failed');
+  assert.deepEqual(form.actions, []);
+});
+
+test('검수 주소가 없는 기존 건은 보존하고 마감이 빠른 화면 작업부터 처리한다', async () => {
+  const { h, add } = setup();
+  const legacy = add(1);
+  h.store.update(legacy, { entry_url: null });
+  const first = add(2, 'https://blog.naver.com/office/2');
+  h.store.update(first, { deadline_at: '2026-12-25T00:00:00Z' });
+  add(3);
+  let opened = false;
+  await applyNext(h.ctx, profile, { form: async () => assert.fail('늦은 폼부터 처리함'), screen: async () => void (opened = true) });
+  assert.ok(opened);
+  assert.equal(h.store.get(legacy).status, 'naver_wait');
 });

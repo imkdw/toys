@@ -11,7 +11,7 @@ import { execute, isStep, laneOf, ROUTINES } from './runner.ts';
 import { formatChanges } from './learn/changes.ts';
 import { unsyncedChanges } from './learn/share.ts';
 import { hasNewTalk } from './talk/index.ts';
-import { relayPickle } from './talk/relay.ts';
+import { relayWorkers } from './talk/relay.ts';
 import { createAsk } from './shared/ai.ts';
 import { withFallback } from './shared/fallback.ts';
 import { acquireLock } from './shared/lock.ts';
@@ -23,7 +23,7 @@ import { STATUS_LABEL, STATUSES, type Status } from './types.ts';
 
 const USAGE = `사용법: node src/cli.ts <명령> [--dry-run]
   run gather|process|naver|learn|night|talk
-  muse | scan | collect | learn | radar | share | verify | publish | drain | sync | report | inventory | talk | meet
+  muse | scan | collect | learn | radar | share | verify | publish | surveys | drain | sync | report | inventory | talk | meet
   pause | resume
   naver | naver-login | profile
   status | export
@@ -112,7 +112,7 @@ async function main(): Promise<number> {
       problems: [],
     };
     if (polling) {
-      await relayPickle(ctx);
+      await relayWorkers(ctx);
       if (!(await hasNewTalk(ctx))) return 0;
     }
     if (steps) return (await execute(ctx, command === 'run' ? target! : command!, steps)) ? 0 : 1;

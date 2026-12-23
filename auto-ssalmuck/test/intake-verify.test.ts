@@ -48,12 +48,12 @@ test('구매, 마감 임박, HTTP, 죽은 링크는 AI 없이 제외한다', asy
   assert.equal(store.byStatus('rejected').length, 4);
 });
 
-test('응모 페이지를 읽지 못했거나 경품이 불분명해도 피클에게 넘긴다', async () => {
+test('공식 근거도 읽을 수 있는 페이지도 없거나 주최사·경품이 불분명하면 제외한다', async () => {
   const h = harness(answering(verdict({ verdict: 'human', officialConfirmed: false, humanSteps: ['uncertain'] })));
   await intake(h.ctx, 'codex', [candidate()]);
   await verify(h.ctx, 200);
-  assert.equal(h.store.get('EVT-000001').status, 'approved');
-  assert.equal(await judged({ verdict: 'reject', rejectReasons: ['unclear_prize_or_organizer', 'daily_attendance'] }), 'approved');
+  assert.equal(h.store.get('EVT-000001').status, 'rejected');
+  assert.equal(await judged({ verdict: 'reject', rejectReasons: ['unclear_prize_or_organizer', 'daily_attendance'] }), 'rejected');
   assert.equal(await judged({ verdict: 'reject' }), 'rejected');
 });
 
@@ -72,6 +72,7 @@ test('조건을 모두 채운 이벤트만 통과한다', async () => {
   assert.equal(await judged({ verdict: 'human', humanSteps: ['login', 'opinion_writing', 'address'] }), 'approved');
   assert.equal(await judged({ verdict: 'human' }), 'approved');
   assert.equal(await judged({ humanSteps: ['sns_activity'] }), 'rejected');
+  assert.equal(await judged({ humanSteps: ['sns_activity'], rejectReasons: ['naver_login'] }), 'rejected');
   assert.equal(await judged({ rejectReasons: ['out_of_area'] }), 'rejected');
   assert.equal(await judged({ verdict: 'reject', rejectReasons: ['naver_login'] }), 'naver_wait');
   assert.equal(await judged({}, { loginProvider: '네이버' }), 'naver_wait');
@@ -82,7 +83,7 @@ test('조건을 모두 채운 이벤트만 통과한다', async () => {
   assert.equal(await judged({ eventKind: 'product_trial', prizeValueWon: 300_000, taxBurden: 'organizer' }), 'approved');
   assert.equal(await judged({ eventKind: 'product_trial', prizeValueWon: 30_000 }), 'approved');
   assert.equal(await judged({ requiredInfo: ['name', 'address'] }), 'approved');
-  assert.equal(await judged({ officialConfirmed: false }), 'approved');
+  assert.equal(await judged({ officialConfirmed: false }), 'rejected');
   assert.equal(await judged({ deadline: null }, { deadline: null }), 'approved');
   assert.equal(await judged({ requiredInfo: ['id_number'] }), 'rejected');
   assert.equal(await judged({ requiredInfo: ['sns_account'] }), 'rejected');
@@ -122,4 +123,48 @@ test('탐색 분야를 돌아가며 모두 맡는다', () => {
   const seen = new Set<string>();
   for (let i = 0; i < Math.ceil(total / ctx.settings.scoutsPerRun); i++) for (const s of nextScouts(ctx)) seen.add(s.key);
   assert.equal(seen.size, total);
+});
+
+test('전화번호 예외는 사칭이나 추가 정보 요구를 허용하지 않는다', async () => {
+  const phone = { requiredInfo: ['phone'] as const };
+  const limited = { officialConfirmed: false, officialSource: null, requiredInfo: [...phone.requiredInfo] };
+  assert.equal(await judged(limited, phone), 'approved');
+  assert.equal(await judged({ ...limited, rejectReasons: ['impersonation'] }, phone), 'rejected');
+  assert.equal(await judged({ ...limited, humanSteps: ['address'] }, phone), 'rejected');
+  assert.equal(await judged({ ...limited, requiredInfo: ['birthdate'] }, phone), 'rejected');
+  assert.equal(await judged({ officialSource: null, requiredInfo: ['email'] }), 'rejected');
+  assert.equal(await judged({ entryUrl: 'https://form.naver.com.invalid/response/1' }), 'rejected');
+  assert.equal(await judged({ entryUrl: 'https://brand.example@other.example/' }), 'rejected');
+  assert.equal(await judged({ entryUrl: 'http://example.com/form' }), 'rejected');
+});
+
+test('보상 종류와 외식 예외를 적용한다', async () => {
+  for (const rewardKind of ['cash', 'voucher', 'points', 'product', 'subscription', 'lol', 'maplestory'] as const) {
+    assert.equal(await judged({ rewardKind }), 'approved');
+  }
+  assert.equal(await judged({ rewardKind: 'other', prize: '손글씨 폰트' }), 'rejected');
+  assert.equal(await judged({ rewardKind: 'other_game', prize: '리니지 전용 재화' }), 'rejected');
+  assert.equal(await judged({ rewardKind: 'baby_product', prize: '기저귀 1박스' }), 'rejected');
+  assert.equal(await judged({ rewardKind: 'baby_product', eventKind: 'product_trial', prizeValueWon: 30_000 }), 'rejected');
+  assert.equal(await judged({ rewardKind: 'store_credit', prize: '신규가입 적립금 3,000원' }), 'rejected');
+  assert.equal(await judged({ rewardKind: 'store_credit', verdict: 'human', humanSteps: ['signup'], rejectReasons: ['naver_login'] }), 'rejected');
+  assert.equal(await judged({ rewardKind: 'other', eventKind: 'restaurant_trial' }), 'approved');
+});
+
+test('공식 공지가 연결한 외부 폼만 인정하고 다른 폼은 전화번호만 요구해도 차단한다', async () => {
+  const entryUrl = 'https://form.naver.com/response/expected';
+  const officialSource = 'https://brand.example/notice';
+  for (const linked of ['expected', 'different']) {
+    const h = harness(answering(verdict({ officialSource, entryUrl, requiredInfo: ['phone'] })));
+    h.ctx.readPage = async (url) => ({
+      kind: 'open', finalUrl: url,
+      body: url === officialSource ? `<a href="https://form.naver.com/response/${linked}">신청</a>` : '<input name="phone">',
+    });
+    await intake(h.ctx, 'codex', [candidate({ officialUrl: entryUrl, requiredInfo: ['phone'] })]);
+    await verify(h.ctx, 1);
+    const event = h.store.get('EVT-000001');
+    assert.equal(event.status, linked === 'expected' ? 'approved' : 'rejected');
+    assert.equal(event.official_source, linked === 'expected' ? officialSource : null);
+  }
+  assert.equal(await judged({ officialSource: entryUrl, entryUrl }), 'rejected');
 });

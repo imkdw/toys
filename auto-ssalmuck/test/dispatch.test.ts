@@ -4,6 +4,7 @@ import { InvalidTransitionError } from '../src/db/repository.ts';
 import { parseCommand, parseResult, queueMessage } from '../src/dispatch/messages.ts';
 import { publish, setPaused } from '../src/dispatch/publisher.ts';
 import { sync } from '../src/dispatch/result-sync.ts';
+import { requestSurveys } from '../src/dispatch/surveys.ts';
 import { dailyReport } from '../src/report/daily.ts';
 import { execute } from '../src/runner.ts';
 import { days, hours } from '../src/shared/time.ts';
@@ -177,6 +178,208 @@ test('다시 맡긴 이벤트는 지난 회차의 새 글 RESULT 를 따르지 �
   assert.equal(h.store.get(id).status, 'queued');
 });
 
+const SPLIT = { 피클: 'CPICKLE', 뮤즈: 'CMUSE', 버드: 'CBIRD' };
+
+function splitHarness() {
+  const h = harness();
+  h.ctx.ids = { ...IDS, workerQueue: SPLIT };
+  Object.assign(h.ctx.settings, { workerShares: { 피클: 1, 뮤즈: 1, 버드: 0 }, rampUpDays: 0, dailyLimit: 100, queuePerRun: 100, maxOutstanding: 100 });
+  return h;
+}
+
+test('요청을 두 작업자의 채널에 비율대로 나누고 각 채널의 결과를 읽는다', async () => {
+  const h = splitHarness();
+  for (let i = 1; i <= 10; i++) seed(h, i);
+  await publish(h.ctx);
+  assert.equal(h.slack.messages(SPLIT.피클).length, 5);
+  assert.equal(h.slack.messages(SPLIT.뮤즈).length, 5);
+  assert.equal(h.slack.messages(IDS.queue).length, 0);
+  const mine = h.store.byStatus('queued').find((e) => e.worker === '뮤즈')!;
+  h.slack.write(SPLIT.뮤즈, IDS.owner, `RESULT ${mine.id} FAILED 오류`);
+  await sync(h.ctx);
+  assert.equal(h.store.get(mine.id).status, 'failed');
+  h.slack.reply(SPLIT.뮤즈, mine.queue_ts!, IDS.owner, '다시');
+  await sync(h.ctx);
+  await publish(h.ctx);
+  assert.match(h.slack.messages(SPLIT.뮤즈)[0]!.text!, new RegExp(`${mine.id} 2회차`));
+  h.ctx.settings.workerShares.피클 = 0;
+  for (let i = 11; i <= 14; i++) seed(h, i);
+  await publish(h.ctx);
+  assert.equal(h.slack.messages(SPLIT.피클).length, 5);
+});
+
+test('버드를 연결하면 세 워커가 같은 수로 나눠 받는다', async () => {
+  const h = splitHarness();
+  h.ctx.settings.workerShares.버드 = 1;
+  for (let i = 1; i <= 9; i++) seed(h, i);
+  await publish(h.ctx);
+  assert.deepEqual(Object.values(SPLIT).map((channel) => h.slack.messages(channel).length), [3, 3, 3]);
+  const mine = h.store.byStatus('queued').filter((e) => e.worker === '버드');
+  h.slack.react(SPLIT.버드, mine[0]!.queue_ts!, IDS.owner);
+  h.slack.reply(SPLIT.버드, mine[1]!.queue_ts!, IDS.owner, '넘김 파일 첨부 불가');
+  h.slack.reply(SPLIT.버드, mine[2]!.queue_ts!, IDS.owner, '넘김 영상 제출');
+  await sync(h.ctx);
+  await publish(h.ctx);
+  assert.equal(h.store.get(mine[0]!.id).status, 'applied');
+  assert.equal(h.store.get(mine[1]!.id).worker, '피클');
+  assert.equal(h.store.get(mine[2]!.id).worker, '뮤즈');
+  assert.deepEqual(Object.values(SPLIT).map((channel) => h.slack.messages(channel).length), [4, 4, 3]);
+});
+
+test('뮤즈가 넘긴 요청은 피클 채널에 한 번만 다시 올린다', async () => {
+  const h = splitHarness();
+  h.ctx.settings.workerShares.피클 = 0;
+  const id = seed(h, 1);
+  await publish(h.ctx);
+  h.slack.write(SPLIT.뮤즈, IDS.owner, `HANDOFF ${id} 파일 첨부 불가`);
+  for (let i = 0; i < 2; i++) {
+    await sync(h.ctx);
+    await publish(h.ctx);
+  }
+  assert.equal(h.slack.messages(SPLIT.피클).length, 1);
+  assert.equal(h.store.get(id).worker, '피클');
+  h.slack.write(SPLIT.피클, IDS.owner, `RESULT ${id} APPLIED`);
+  await sync(h.ctx);
+  assert.equal(h.store.get(id).status, 'applied');
+});
+
+test('완료 이모지와 스레드 사유만으로 결과를 반영한다', async () => {
+  const h = splitHarness();
+  h.ctx.settings.workerShares.피클 = 0;
+  const ids = [1, 2, 3, 4, 5].map((n) => seed(h, n));
+  await publish(h.ctx);
+  const [done, failed, blocked, handed, strange] = ids as [string, string, string, string, string];
+  const ts = (id: string) => h.store.get(id).queue_ts!;
+  h.slack.react(SPLIT.뮤즈, ts(done), IDS.owner);
+  h.slack.react(SPLIT.뮤즈, ts(failed), IDS.owner, 'eyes');
+  h.slack.reply(SPLIT.뮤즈, ts(failed), IDS.owner, '실패 앱 전용');
+  h.slack.reply(SPLIT.뮤즈, ts(blocked), IDS.owner, '확인 필요: 본인인증');
+  h.slack.reply(SPLIT.뮤즈, ts(handed), IDS.owner, '넘김 파일 첨부 불가');
+  h.slack.react(SPLIT.뮤즈, ts(strange), 'USTRANGER');
+  h.slack.reply(SPLIT.뮤즈, ts(strange), 'USTRANGER', '실패 가짜');
+  await sync(h.ctx);
+  assert.deepEqual(ids.map((id) => h.store.get(id).status), ['applied', 'failed', 'needs_human', 'approved', 'queued']);
+  assert.equal(h.store.get(failed).decision_reason, '앱 전용');
+  assert.equal(h.store.get(blocked).decision_reason, '본인인증');
+  await publish(h.ctx);
+  assert.equal(h.slack.messages(SPLIT.피클).length, 1);
+  h.slack.react(SPLIT.뮤즈, ts(blocked), IDS.owner);
+  await sync(h.ctx);
+  assert.equal(h.store.get(blocked).status, 'applied');
+});
+
+test('리액션 없이 피클이 완료만 남겨도 응모와 설문을 처리한다', async () => {
+  const h = splitHarness();
+  h.ctx.settings.workerShares.뮤즈 = 0;
+  const event = seed(h, 1);
+  const panel = seed(h, 2);
+  await publish(h.ctx);
+  h.slack.reply(SPLIT.피클, h.store.get(event).queue_ts!, IDS.pickle, '완료');
+  h.slack.reply(SPLIT.피클, h.store.get(panel).queue_ts!, IDS.pickle, '설문 패널');
+  await sync(h.ctx);
+  assert.equal(h.store.get(event).status, 'applied');
+  await requestSurveys(h.ctx);
+  const ts = h.store.surveys.find(panel)!.request_ts!;
+  h.slack.reply(SPLIT.피클, ts, IDS.pickle, '완료');
+  await sync(h.ctx);
+  await sync(h.ctx);
+  assert.deepEqual(h.store.surveys.answersSince(new Date(0)).map((answer) => answer.outcome), ['done']);
+});
+
+test('설문 사이트도 이모지와 스레드로 등록하고 보고한다', async () => {
+  const h = splitHarness();
+  h.ctx.settings.workerShares.피클 = 0;
+  const id = seed(h, 1);
+  await publish(h.ctx);
+  h.slack.react(SPLIT.뮤즈, h.store.get(id).queue_ts!, IDS.owner);
+  h.slack.reply(SPLIT.뮤즈, h.store.get(id).queue_ts!, IDS.owner, '설문 패널');
+  const round = async () => {
+    await sync(h.ctx);
+    await requestSurveys(h.ctx);
+    return h.store.surveys.find(id)!;
+  };
+  const first = await round();
+  assert.equal(first.worker, '뮤즈');
+  h.slack.react(SPLIT.뮤즈, first.request_ts!, IDS.owner);
+  await round();
+  await round();
+  assert.equal(h.store.surveys.answersSince(new Date(0)).length, 1);
+  h.advance(days(1));
+  const second = await round();
+  assert.notEqual(second.request_ts, first.request_ts);
+  h.slack.reply(SPLIT.뮤즈, second.request_ts!, IDS.owner, '없음');
+  assert.equal((await round()).idle, 1);
+  h.slack.reply(SPLIT.뮤즈, second.request_ts!, IDS.owner, '중단 자동화 금지');
+  assert.equal((await round()).status, 'stopped');
+});
+
+test('예전 채널에 밀린 요청은 시작하지 않은 것만 새 채널로 옮긴다', async () => {
+  const h = splitHarness();
+  const [started, waiting] = [seed(h, 1), seed(h, 2)];
+  for (const id of [started, waiting]) {
+    h.store.transition(id, 'publishing', null);
+    h.store.transition(id, 'queued', null, { queue_ts: h.slack.write(IDS.queue, IDS.manager, id), queued_at: h.ctx.now().toISOString() });
+  }
+  h.slack.write(IDS.queue, IDS.owner, `START ${started}`);
+  await publish(h.ctx);
+  await publish(h.ctx);
+  assert.equal(h.store.get(started).worker, null);
+  assert.equal(h.store.get(waiting).status, 'queued');
+  assert.equal(h.slack.messages(SPLIT.피클).length + h.slack.messages(SPLIT.뮤즈).length, 1);
+  h.slack.write(IDS.queue, IDS.owner, `RESULT ${started} APPLIED`);
+  await sync(h.ctx);
+  assert.equal(h.store.get(started).status, 'applied');
+});
+
+test('가입한 설문 사이트는 가입한 쪽에 다시 맡기고 설문이 없으면 간격을 늘린다', async () => {
+  const h = harness();
+  const id = seed(h, 1);
+  await publish(h.ctx);
+  h.slack.write(IDS.queue, IDS.owner, `RESULT ${id} APPLIED 설문 패널`);
+  h.slack.messages(IDS.queue)[0]!.app_id = IDS.pickleApp;
+  const requests = () => h.slack.messages(IDS.queue).filter((m) => m.text!.startsWith('설문 요청')).length;
+  const nextDay = async () => {
+    h.advance(days(1));
+    await sync(h.ctx);
+    await requestSurveys(h.ctx);
+    return requests();
+  };
+  await sync(h.ctx);
+  await requestSurveys(h.ctx);
+  await requestSurveys(h.ctx);
+  assert.equal(requests(), 1);
+  assert.equal(h.slack.messages(IDS.queue)[0]!.text, `설문 요청 ${id} 12/22 <https://example.com/1|이벤트 1>`);
+  h.slack.write(IDS.queue, 'USTRANGER', `SURVEY ${id} STOP`);
+  h.slack.write(IDS.queue, IDS.owner, `SURVEY ${id} DONE 3건 450P`);
+  await sync(h.ctx);
+  assert.match(dailyReport(h.ctx), /설문 사이트 1곳 \/ 오늘 참여 1곳\n- EVT-000001 이벤트 1 \(3건 450P\)/);
+  assert.equal(await nextDay(), 2);
+  h.slack.write(IDS.queue, IDS.owner, `SURVEY ${id} NONE`);
+  assert.equal(await nextDay(), 2);
+  assert.equal(await nextDay(), 3);
+  assert.equal(await nextDay(), 3);
+  assert.equal(await nextDay(), 4);
+  h.slack.write(IDS.queue, IDS.owner, `SURVEY ${id} STOP 자동화 금지`);
+  for (let i = 0; i < 9; i++) assert.equal(await nextDay(), 4);
+  assert.equal(h.store.get(id).status, 'applied');
+});
+
+test('같은 도메인의 설문 사이트는 한 번만 등록하고 일시정지와 하루 상한을 지킨다', async () => {
+  const h = harness();
+  const twin = [seed(h, 1), seed(h, 2)];
+  await publish(h.ctx);
+  for (const id of twin) h.slack.write(IDS.queue, IDS.owner, `RESULT ${id} APPLIED 설문 패널`);
+  await sync(h.ctx);
+  assert.equal(h.store.surveys.active().length, 1);
+  const before = h.slack.messages(IDS.queue).length;
+  setPaused(h.ctx, true);
+  await requestSurveys(h.ctx);
+  setPaused(h.ctx, false);
+  h.ctx.settings.surveySitesPerDay = 0;
+  await requestSurveys(h.ctx);
+  assert.equal(h.slack.messages(IDS.queue).length, before);
+});
+
 test('START 만 있고 결과가 없으면 하루 뒤 사람에게 넘긴다', async () => {
   const h = harness();
   const id = seed(h, 1);
@@ -207,9 +410,10 @@ test('스레드의 완료를 사용자와 피클 앱 모두에게서 받는다',
 test('요청은 한 줄로 쓰고 공식 여부를 모르면 표시한다', () => {
   const h = harness();
   const id = seed(h, 1);
-  assert.equal(queueMessage(h.store.get(id)), `응모 요청 ${id} <https://example.com/1|이벤트 1> ~01/31 09:00`);
-  h.store.update(id, { decision_reason: '공식 여부 확인 / 로그인' });
-  assert.match(queueMessage(h.store.get(id)), / \[공식 확인\]$/);
+  h.store.update(id, { official_source: 'https://example.com/notice' });
+  assert.equal(queueMessage(h.store.get(id)), `응모 요청 ${id} <https://example.com/1|이벤트 1> ~01/31 09:00 · 커피`);
+  h.store.update(id, { official_source: null });
+  assert.match(queueMessage(h.store.get(id)), / \[공식 미확인 · 전화번호만 허용\]$/);
 });
 
 test('검수한 묶음이 끝날 때마다 게시하고 같은 장애는 반복해 알리지 않는다', async () => {
@@ -239,4 +443,51 @@ test('피클이 네이버 로그인 때문에 못 한 이벤트는 보관하고 
   h.advance(days(45));
   await sync(h.ctx);
   assert.equal(h.store.get(id).status, 'skipped');
+});
+
+test('영상 제출은 배정 비율과 관계없이 뮤즈에게만 보내고 시청은 일반 배정한다', async () => {
+  const h = splitHarness();
+  h.ctx.settings.workerShares.뮤즈 = 0;
+  h.ctx.ask = async (q) => q.schema.parse(verdict({ videoRequired: q.prompt.includes('영상 공모전') }));
+  await intake(h.ctx, 'codex', [
+    candidate({ title: '영상 공모전' }),
+    candidate({ title: '유튜브 시청', officialUrl: 'https://example.com/2' }),
+  ]);
+  await execute(h.ctx, 'process', ['drain']);
+  const video = h.store.get('EVT-000001');
+  assert.equal(video.worker, '뮤즈');
+  assert.match(h.slack.messages(SPLIT.뮤즈)[0]!.text!, /커피 기프티콘 \[영상 제출\]/);
+  assert.equal(h.store.get('EVT-000002').worker, '피클');
+  h.slack.reply(SPLIT.뮤즈, video.queue_ts!, IDS.owner, '넘김 파일 첨부 불가');
+  await sync(h.ctx);
+  await publish(h.ctx);
+  assert.equal(h.store.get(video.id).status, 'failed');
+  assert.equal(h.slack.messages(SPLIT.피클).length, 1);
+});
+
+test('피클이 뒤늦게 확인한 영상 제출 건을 뮤즈에게 한 번만 넘긴다', async () => {
+  const h = splitHarness();
+  h.ctx.settings.workerShares.뮤즈 = 0;
+  const id = seed(h, 1);
+  await publish(h.ctx);
+  h.slack.reply(SPLIT.피클, h.store.get(id).queue_ts!, IDS.pickle, '넘김 영상 제출');
+  for (let i = 0; i < 2; i++) {
+    await sync(h.ctx);
+    await publish(h.ctx);
+  }
+  assert.equal(h.store.get(id).worker, '뮤즈');
+  assert.equal(h.slack.messages(SPLIT.뮤즈).length, 1);
+});
+
+test('게시 한도가 좁아도 마감 시각이 재시도와 점수보다 우선하고 미정은 마지막이다', async () => {
+  const h = splitHarness();
+  h.ctx.settings.queuePerRun = 1;
+  const ids = [1, 2, 3].map((n) => seed(h, n));
+  h.store.update(ids[0]!, { deadline_at: '2026-12-23T12:00:00+09:00' });
+  h.store.update(ids[1]!, { deadline_at: '2026-12-23T06:00:00Z', attempt: 2 });
+  h.store.update(ids[2]!, { deadline_at: null, attempt: 3 });
+  for (const id of ids) {
+    await publish(h.ctx);
+    assert.equal(h.store.get(id).status, 'queued');
+  }
 });

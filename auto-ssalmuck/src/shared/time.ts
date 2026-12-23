@@ -28,3 +28,9 @@ export function parseDeadline(value: string | null): Date | null {
 export function slackTs(date: Date): string {
   return (date.getTime() / 1000).toFixed(6);
 }
+
+export function byDeadline(a: { deadline_at: string | null }, b: { deadline_at: string | null }): number {
+  if (!a.deadline_at) return b.deadline_at ? 1 : 0;
+  if (!b.deadline_at) return -1;
+  return Date.parse(a.deadline_at) - Date.parse(b.deadline_at);
+}

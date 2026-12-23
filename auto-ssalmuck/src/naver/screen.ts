@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { BROWSER_DATA, until, type Browser } from '../shared/browser.ts';
+import { BROWSER_DATA, until, type Browser, type Tab } from '../shared/browser.ts';
 
 export interface ScreenElement {
   ref: number;
@@ -67,9 +67,10 @@ const same = (a: string, b: string): boolean => a.replace(/[\s-]/g, '') === b.re
 export async function createScreen(browser: Browser): Promise<Screen> {
   const folder = await mkdtemp(join(BROWSER_DATA, 'ssalmuck-shot-'));
   const shot = join(folder, 'capture.png');
-  const act = async (ref: number, script: string): Promise<string> => {
-    const tab = await browser.latest();
-    const result = await tab.evaluate(`(() => { const e = window.__screen?.[${ref}]; if (!e?.isConnected) return 'missing'; e.scrollIntoView({ block: 'center' }); ${script} })()`);
+  let viewedUrl = '';
+  const act = async (ref: number, script: string, tabOverride?: Tab): Promise<string> => {
+    const tab = tabOverride ?? await browser.latest();
+    const result = await tab.evaluate(`(() => { if (location.href !== ${JSON.stringify(viewedUrl)}) return 'missing'; const e = window.__screen?.[${ref}]; if (!e?.isConnected) return 'missing'; e.scrollIntoView({ block: 'center' }); ${script} })()`);
     if (result === 'missing') throw new Error('화면이 바뀌어 요소가 없음');
     return result;
   };
@@ -90,15 +91,18 @@ export async function createScreen(browser: Browser): Promise<Screen> {
     },
     async view() {
       const tab = await browser.latest();
-      return { ...(JSON.parse(await tab.evaluate(VIEW)) as Omit<ScreenView, 'dialogs'>), dialogs: tab.takeDialogs() };
+      const view = JSON.parse(await tab.evaluate(VIEW)) as Omit<ScreenView, 'dialogs'>;
+      viewedUrl = view.url;
+      return { ...view, dialogs: tab.takeDialogs() };
     },
     async click(ref) {
       await act(ref, 'e.click();');
       await settle();
     },
     async write(ref, text) {
-      await act(ref, "e.focus(); if (e.isContentEditable) getSelection().selectAllChildren(e); else e.select?.();");
-      await (await browser.latest()).send('Input.insertText', { text });
+      const tab = await browser.latest();
+      await act(ref, "e.focus(); if (e.isContentEditable) getSelection().selectAllChildren(e); else e.select?.(); if (e.ownerDocument.activeElement !== e) return 'missing';", tab);
+      await tab.send('Input.insertText', { text });
       await sleep(500 + text.length * 40);
       return same(await act(ref, 'return e.isContentEditable ? e.innerText : e.value;'), text);
     },
@@ -107,11 +111,14 @@ export async function createScreen(browser: Browser): Promise<Screen> {
       await sleep(600);
     },
     async capture() {
-      await writeFile(shot, Buffer.from(await (await browser.latest()).screenshot(), 'base64'));
+      const tab = await browser.latest();
+      if (await tab.evaluate('location.href') !== viewedUrl) throw new Error('캡처 화면이 바뀜');
+      await writeFile(shot, Buffer.from(await tab.screenshot(), 'base64'));
     },
     async attach(ref) {
-      await act(ref, "document.querySelectorAll('[data-attach]').forEach((o) => o.removeAttribute('data-attach')); e.setAttribute('data-attach', '1');");
-      await (await browser.latest()).attachFile('[data-attach]', shot);
+      const tab = await browser.latest();
+      await act(ref, "document.querySelectorAll('[data-attach]').forEach((o) => o.removeAttribute('data-attach')); e.setAttribute('data-attach', '1');", tab);
+      await tab.attachFile('[data-attach]', shot);
       await settle();
     },
     close: () => rm(folder, { recursive: true, force: true }),

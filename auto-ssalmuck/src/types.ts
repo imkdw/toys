@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 export const UNKNOWN = '미확인';
 
+export const WORKERS = ['피클', '뮤즈', '버드'] as const;
+export type Worker = (typeof WORKERS)[number];
+
 export const INFO_FIELDS = [
   'name', 'phone', 'email', 'birthdate', 'address', 'sns_account', 'id_number', 'bank_account', 'password', 'other',
 ] as const;
@@ -83,7 +86,11 @@ export const REJECT_LABEL: Record<RejectReason, string> = {
 export const verdictSchema = z.object({
   verdict: z.enum(['approve', 'human', 'reject']),
   reason: z.string(),
+  videoRequired: z.boolean(),
+  rewardKind: z.enum(['cash', 'voucher', 'points', 'product', 'subscription', 'lol', 'maplestory', 'store_credit', 'baby_product', 'other_game', 'other']),
   officialConfirmed: z.boolean(),
+  officialSource: z.string().nullable(),
+  entryUrl: z.string().nullable(),
   humanSteps: z.array(z.enum(HUMAN_STEPS)),
   rejectReasons: z.array(z.enum(REJECT_REASONS)),
   requiredInfo: z.array(z.enum(INFO_FIELDS)),
@@ -134,8 +141,12 @@ export interface EventRow {
   status: Status;
   score: number | null;
   decision_reason: string | null;
+  official_source: string | null;
+  entry_url: string | null;
+  video_required: number;
   attempt: number;
   verify_attempts: number;
+  worker: Worker | null;
   queue_ts: string | null;
   last_reply_ts: string | null;
   queued_at: string | null;

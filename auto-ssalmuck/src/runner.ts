@@ -3,6 +3,7 @@ import { scan } from './collect/scan.ts';
 import { reportProblem, type Context } from './context.ts';
 import { publish } from './dispatch/publisher.ts';
 import { sync } from './dispatch/result-sync.ts';
+import { requestSurveys } from './dispatch/surveys.ts';
 import { learn } from './learn/index.ts';
 import { share } from './learn/share.ts';
 import { naver } from './naver/index.ts';
@@ -26,13 +27,13 @@ async function drain(ctx: Context): Promise<void> {
 const verifyAll = async (ctx: Context): Promise<void> => void (await verify(ctx, ctx.settings.verifyPerRun));
 
 const STEPS = {
-  sync, muse: collectMuse, scan, collect, learn, radar, share, naver, verify: verifyAll, publish, drain, report, inventory: postInventory, talk, meet,
+  sync, muse: collectMuse, scan, collect, learn, radar, share, naver, verify: verifyAll, publish, surveys: requestSurveys, drain, report, inventory: postInventory, talk, meet,
 };
 export type Step = keyof typeof STEPS;
 
 export const ROUTINES: Record<string, readonly Step[]> = {
   gather: ['scan', 'collect'],
-  process: ['sync', 'drain'],
+  process: ['sync', 'surveys', 'drain'],
   learn: ['learn', 'radar', 'share'],
   night: ['report', 'inventory', 'meet'],
   talk: ['talk'],
@@ -49,6 +50,7 @@ const STEP_LABEL: Record<Step, string> = {
   share: '변경 공유',
   verify: '검수',
   publish: '게시',
+  surveys: '설문 요청',
   drain: '검수와 게시',
   report: '일일 보고',
   inventory: '탐색 현황',
@@ -59,7 +61,7 @@ const STEP_LABEL: Record<Step, string> = {
 
 const LANES: Record<string, string> = {
   gather: 'gather', muse: 'gather', scan: 'gather', collect: 'gather',
-  process: 'process', sync: 'process', verify: 'process', publish: 'process', drain: 'process',
+  process: 'process', sync: 'process', verify: 'process', publish: 'process', surveys: 'process', drain: 'process',
   learn: 'learn', radar: 'learn', share: 'learn',
   naver: 'naver', 'naver-login': 'naver',
 };
@@ -75,7 +77,7 @@ export async function execute(ctx: Context, command: string, steps: readonly Ste
   const runId = ctx.store.startRun(command);
   let syncFailed = false;
   for (const step of steps) {
-    if ((step === 'publish' || step === 'drain') && syncFailed) continue;
+    if ((step === 'publish' || step === 'surveys' || step === 'drain') && syncFailed) continue;
     try {
       await STEPS[step](ctx);
     } catch (err) {

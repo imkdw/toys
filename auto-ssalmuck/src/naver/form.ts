@@ -51,6 +51,7 @@ const READ_QUESTIONS = `JSON.stringify(${GROUPS}.map((group, index) => {
 export function stateOf(url: string, text: string, answering: boolean): FormState {
   if (/^https:\/\/nid\.naver\.com\//.test(url)) return /ID|아이디|QR/.test(text) && !/자동입력|보안문자|captcha/i.test(text) ? 'login' : 'blocked';
   if (/자동입력 방지|보안문자|비정상적인|일시적으로 제한|이용이 제한/.test(text)) return 'blocked';
+  if (!/^https:\/\/form\.naver\.com\/response\/[^/?#]+/.test(url)) return 'unknown';
   if (answering) return 'answering';
   if (/이미 (?:참여|응답|제출)/.test(text)) return 'already';
   if (/제출(?:되었|했|이 완료|완료)|응답이 (?:기록|제출)|참여해 주셔서 감사/.test(text)) return 'done';
@@ -59,7 +60,11 @@ export function stateOf(url: string, text: string, answering: boolean): FormStat
 }
 
 export function createNaverForm(tab: Tab): NaverForm {
-  const run = (script: string): Promise<string> => tab.evaluate(`(() => { ${script} })()`);
+  let expected = '';
+  const run = (script: string): Promise<string> => tab.evaluate(`(() => {
+    if (location.origin !== 'https://form.naver.com' || location.pathname !== ${JSON.stringify(expected)}) throw new Error('폼 주소 변경');
+    ${script}
+  })()`);
   const state = async (): Promise<FormState> => {
     const page = JSON.parse(
       await tab.evaluate("JSON.stringify({ url: location.href, text: document.body?.innerText ?? '', answering: Boolean(document.querySelector('form.nsv_survey_reply')) })"),
@@ -80,6 +85,7 @@ export function createNaverForm(tab: Tab): NaverForm {
   return {
     press,
     async open(url) {
+      expected = new URL(url).pathname;
       await tab.send('Page.navigate', { url });
       return settled();
     },
@@ -92,6 +98,7 @@ export function createNaverForm(tab: Tab): NaverForm {
     },
     async write(index, text) {
       await run(`const field = ${GROUPS}[${index}].querySelector('textarea, input'); field.scrollIntoView({ block: 'center' }); field.focus(); field.select();`);
+      await run(`if (document.activeElement !== ${GROUPS}[${index}].querySelector('textarea, input')) throw new Error('입력 칸 변경');`);
       await tab.send('Input.insertText', { text });
       const written = await run(`return ${GROUPS}[${index}].querySelector('textarea, input').value;`);
       if (!sameText(written, text)) throw new GiveUp('답변이 입력되지 않음');

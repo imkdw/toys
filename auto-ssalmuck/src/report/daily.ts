@@ -4,7 +4,7 @@ import { isPaused } from '../dispatch/publisher.ts';
 import { shortReason } from '../dispatch/messages.ts';
 import { escapeText } from '../shared/slack.ts';
 import { days, hours, kstDate, kstDayStart } from '../shared/time.ts';
-import type { EventRow, Status } from '../types.ts';
+import { WORKERS, type EventRow, type Status } from '../types.ts';
 
 const line = (event: EventRow): string => `- ${event.id} ${escapeText(event.title)}`;
 const withReason = (event: EventRow): string => `${line(event)} (${escapeText(shortReason(event))})`;
@@ -23,11 +23,16 @@ export function dailyReport(ctx: Context): string {
   const runs = ctx.store.runsSince(today).filter((r) => r.outcome && r.outcome !== 'ok');
   const failedToday = reached('failed');
   const stuck = reached('needs_human');
+  const surveys = ctx.store.surveys.answersSince(today);
+  const surveyed = surveys.filter((s) => s.outcome === 'done');
 
   return [
     `*${kstDate(ctx.now())}* 발견 ${sources} / 통과 ${reached('approved').length} / 전달 ${reached('queued').length} / 응모 완료 ${reached('applied').length} / 실패 ${failedToday.length} / 막힘 ${stuck.length}`,
     ...[...failedToday, ...stuck].slice(0, 10).map(withReason),
+    `대기 중 ${WORKERS.map((w) => `${w} ${ctx.store.byStatus('queued').filter((e) => e.worker === w).length}`).join(' / ')}`,
     `네이버 신청 ${reached('submitting').length} / 보관 ${ctx.store.byStatus('naver_wait').length}${ctx.store.getMeta(NAVER_STOPPED) === 'true' ? ' / 로그인 필요' : ''}`,
+    `설문 사이트 ${ctx.store.surveys.active().length}곳 / 오늘 참여 ${new Set(surveyed.map((s) => s.event_id)).size}곳`,
+    ...surveyed.slice(0, 10).map((s) => `- ${s.event_id} ${escapeText(s.title)}${s.note ? ` (${escapeText(s.note)})` : ''}`),
     `최근 7일 완료율: ${queued.size === 0 ? '자료 없음' : `${Math.round((completed / queued.size) * 100)}% (${completed}/${queued.size})`}`,
     `소스 ${ctx.store.learning.activeFeeds().length}개 / 전략 ${ctx.store.learning.activeStrategies().length}개`,
     ...reached('won').map((e) => `당첨: ${escapeText(e.title)} / ${escapeText(e.prize)}`),

@@ -6,7 +6,7 @@ import type { Slack, SlackMessage, Speaker } from '../src/shared/slack.ts';
 import type { Candidate, Verdict } from '../src/types.ts';
 
 export const IDS = {
-  candidates: 'C1', queue: 'C2', report: 'C4', talk: 'C5', radar: 'C6', managerApp: 'AMANAGER', manager: 'UMANAGER', pickle: 'UPICKLE', owner: 'UOWNER', pickleApp: 'APICKLE',
+  candidates: 'C1', queue: 'C2', workerQueue: { 피클: 'C2', 뮤즈: 'C2', 버드: 'C2' }, report: 'C4', talk: 'C5', radar: 'C6', managerApp: 'AMANAGER', manager: 'UMANAGER', pickle: 'UPICKLE', owner: 'UOWNER', pickleApp: 'APICKLE',
 };
 
 export class FakeSlack implements Slack {
@@ -40,6 +40,12 @@ export class FakeSlack implements Slack {
     const reply = { ts: this.ts(), user, text, thread_ts: ts };
     parent.latest_reply = reply.ts;
     this.threads.set(ts, [...(this.threads.get(ts) ?? []), reply]);
+  }
+
+  react(channel: string, ts: string, user: string, name = 'white_check_mark'): void {
+    const message = this.messages(channel).find((m) => m.ts === ts);
+    if (!message) throw new Error('글 없음');
+    message.reactions = [...(message.reactions ?? []), { name, users: [user] }];
   }
 
   async post(channel: string, text: string, as?: Speaker, threadTs?: string): Promise<string> {
@@ -102,7 +108,7 @@ export const candidate = (over: Partial<Candidate> = {}): Candidate => ({
 });
 
 export const verdict = (over: Partial<Verdict> = {}): Verdict => ({
-  verdict: 'approve', reason: '확인됨', officialConfirmed: true, humanSteps: [], rejectReasons: [], requiredInfo: ['name', 'phone'],
+  verdict: 'approve', videoRequired: false, rewardKind: 'voucher', reason: '확인됨', officialConfirmed: true, officialSource: 'https://example.com/notice', entryUrl: null, humanSteps: [], rejectReasons: [], requiredInfo: ['name', 'phone'],
   consents: ['개인정보 수집'], winnerCount: 100, deadline: '2026-12-31', prizeValueWon: 5000, organizer: null, prize: null, eventKind: 'other', taxBurden: 'unstated', ...over,
 });
 

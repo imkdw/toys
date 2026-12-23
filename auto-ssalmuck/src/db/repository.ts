@@ -2,15 +2,16 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { kstDate, kstDayStart } from '../shared/time.ts';
-import type { EventRow, InfoField, Status } from '../types.ts';
+import type { EventRow, InfoField, Status, Worker } from '../types.ts';
 import { Learning } from './learning.ts';
+import { Surveys } from './surveys.ts';
 
 const ALLOWED: Record<Status, readonly Status[]> = {
   found: ['rejected', 'approved', 'needs_human', 'naver_wait'],
   rejected: [],
   approved: ['publishing', 'skipped'],
   publishing: ['queued', 'approved'],
-  queued: ['applied', 'needs_human', 'failed', 'unknown', 'naver_wait'],
+  queued: ['approved', 'applied', 'needs_human', 'failed', 'unknown', 'naver_wait'],
   unknown: ['needs_human'],
   needs_human: ['applied', 'skipped', 'failed', 'approved'],
   failed: ['approved', 'applied', 'needs_human', 'skipped'],
@@ -64,6 +65,7 @@ export interface RunRow {
 export class Store {
   readonly db: DatabaseSync;
   readonly learning: Learning;
+  readonly surveys: Surveys;
   private readonly now: () => Date;
 
   constructor(path: string, now: () => Date = () => new Date()) {
@@ -71,7 +73,13 @@ export class Store {
     this.now = now;
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     this.learning = new Learning(this.db, now);
+    this.surveys = new Surveys(this.db, now);
     this.db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+    const columns = this.all<{ name: string }>('PRAGMA table_info(events)');
+    if (!columns.some((c) => c.name === 'video_required')) this.db.exec('ALTER TABLE events ADD COLUMN video_required INTEGER NOT NULL DEFAULT 0');
+    for (const name of ['worker', 'official_source', 'entry_url']) {
+      if (!columns.some((c) => c.name === name)) this.db.exec(`ALTER TABLE events ADD COLUMN ${name} TEXT`);
+    }
   }
 
   close(): void {
@@ -200,6 +208,13 @@ export class Store {
     return this.all<{ n: number }>(
       "SELECT COUNT(*) AS n FROM event_history WHERE to_status = 'queued' AND created_at >= ?", start,
     )[0]!.n;
+  }
+
+  assignedToday(): Record<Worker, number> {
+    const rows = this.all<{ worker: Worker; n: number }>(
+      'SELECT worker, COUNT(*) AS n FROM events WHERE worker IS NOT NULL AND queued_at >= ? GROUP BY worker', kstDayStart(this.now()).toISOString(),
+    );
+    return { 피클: 0, 뮤즈: 0, 버드: 0, ...Object.fromEntries(rows.map((r) => [r.worker, r.n])) };
   }
 
   queueDaysBeforeToday(): number {

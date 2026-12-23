@@ -1,9 +1,10 @@
 import { reportProblem, type Context } from '../context.ts';
 import { renderPrompt } from '../prompts.ts';
 import { isExhausted } from '../shared/fallback.ts';
-import { kstDateTime } from '../shared/time.ts';
+import { byDeadline, kstDateTime } from '../shared/time.ts';
 import { UNKNOWN, verdictSchema, type EventRow } from '../types.ts';
-import { inspectPages, isReadable } from './page.ts';
+import { safeDestination, sameDestination } from './destination.ts';
+import { inspectPages, isFormUrl, isReadable, type PageFacts } from './page.ts';
 import { decide, expiresTooSoon } from './rules.ts';
 
 function describe(event: EventRow, introducedAt: string[]): string {
@@ -20,6 +21,19 @@ function describe(event: EventRow, introducedAt: string[]): string {
   });
 }
 
+async function checkExternalForm(ctx: Context, pages: PageFacts[], source: string, entry: string) {
+  if (!safeDestination(source) || !safeDestination(entry)) return 'mismatch';
+  if (isFormUrl(new URL(source))) return 'unknown';
+  const externalForm = isFormUrl(new URL(entry));
+  if (!externalForm && new URL(entry).origin === new URL(source).origin) return 'confirmed';
+  const notice = sameDestination(source, pages[0]?.url ?? '') ? pages : await inspectPages(ctx.readPage, source);
+  const first = notice[0];
+  if (!first || isFormUrl(new URL(first.url)) || new URL(first.url).origin !== new URL(source).origin) return 'unknown';
+  const targets = [...first.entryLinks, ...notice.slice(1).map((page) => page.url)];
+  if (targets.some((url) => sameDestination(entry, url))) return 'confirmed';
+  return externalForm && targets.some((url) => isFormUrl(new URL(url))) ? 'mismatch' : 'unknown';
+}
+
 async function verifyOne(ctx: Context, event: EventRow, engine: Engine): Promise<void> {
   if (expiresTooSoon(event.deadline_at ? new Date(event.deadline_at) : null, ctx.now(), ctx.settings.minHoursLeft)) {
     ctx.store.transition(event.id, 'rejected', '마감이 지났거나 임박함');
@@ -33,24 +47,30 @@ async function verifyOne(ctx: Context, event: EventRow, engine: Engine): Promise
     web: true,
     timeoutMs: 6 * 60_000,
   });
+  if (verdict.officialConfirmed && verdict.officialSource) {
+    const evidence = await checkExternalForm(ctx, pages, verdict.officialSource, verdict.entryUrl ?? event.canonical_url);
+    if (evidence === 'mismatch') verdict.rejectReasons.push('impersonation');
+    if (evidence !== 'confirmed') verdict.officialConfirmed = false;
+  }
   const decision = decide(event, verdict, ctx.now(), ctx.settings.minHoursLeft, isReadable(pages));
   ctx.store.transition(event.id, decision.status, decision.reason, {
+    official_source: verdict.officialConfirmed ? verdict.officialSource : null,
+    video_required: Number(verdict.videoRequired),
+    entry_url: verdict.entryUrl ?? event.canonical_url,
     score: decision.score,
     deadline_at: decision.deadline?.toISOString() ?? null,
     winner_count: decision.winnerCount,
     required_info: decision.requiredInfo,
     ...(event.organizer === UNKNOWN && verdict.organizer ? { organizer: verdict.organizer.slice(0, 80) } : {}),
-    ...(event.prize === UNKNOWN && verdict.prize ? { prize: verdict.prize.slice(0, 150) } : {}),
+    ...(verdict.prize?.trim() && verdict.prize !== UNKNOWN ? { prize: verdict.prize.slice(0, 150) } : {}),
   });
   ctx.log(`${event.id} ${decision.status} ${decision.score}점 ${event.title}`);
 }
 
 type Engine = 'codex' | 'claude';
 
-const closing = (event: EventRow): string => event.deadline_at ?? '9999';
-
 export async function verify(ctx: Context, limit: number): Promise<number> {
-  const pending = ctx.store.byStatus('found').sort((a, b) => closing(a).localeCompare(closing(b))).slice(0, limit);
+  const pending = ctx.store.byStatus('found').sort(byDeadline).slice(0, limit);
   const engines: Engine[] = ['codex', 'codex', 'claude', 'codex'];
   let decided = 0;
   let turn = 0;

@@ -9,6 +9,7 @@ export interface SlackMessage {
   username?: string;
   thread_ts?: string;
   latest_reply?: string;
+  reactions?: { name: string; users?: string[] }[];
   blocks?: unknown[];
   attachments?: unknown[];
 }

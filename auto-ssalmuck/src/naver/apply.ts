@@ -2,19 +2,19 @@ import { z } from 'zod';
 import type { Context } from '../context.ts';
 import { renderPrompt } from '../prompts.ts';
 import { isExhausted } from '../shared/fallback.ts';
-import { kstDateTime, kstDayStart } from '../shared/time.ts';
+import { byDeadline, kstDateTime, kstDayStart } from '../shared/time.ts';
 import type { EventRow } from '../types.ts';
 import { expiresTooSoon } from '../verify/rules.ts';
 import { applyOnScreen } from './agent.ts';
 import type { FormQuestion, NaverForm } from './form.ts';
 import { holdForActivity, locateForm, type FormPlace } from './locate.ts';
-import { describeProfile, fillTokens, GiveUp, type Profile } from './profile.ts';
+import { describeProfile, fillTokens, GiveUp, profileFor, type Profile } from './profile.ts';
 import type { Screen } from './screen.ts';
 
 export const NAVER_STOPPED = 'naver_stopped';
 
 const MAX_PAGES = 30;
-const SENSITIVE = /주민\s*등록|주민\s*번호|계좌|비밀번호|여권|신분증|카드\s*번호/;
+const SENSITIVE = /주민\s*등록|주민\s*번호|계좌|비밀번호|여권|신분증|카드\s*번호|인증\s*(?:번호|코드)|일회용\s*비밀|OTP|password|CVC/i;
 
 export const formPlanSchema = z.object({
   proceed: z.boolean(),
@@ -36,8 +36,9 @@ function consentAnswer(question: FormQuestion): number[] {
 
 async function answerVisible(form: NaverForm, plan: FormPlan, profile: Profile): Promise<void> {
   const answers = new Map(plan.answers.map((a) => [a.index, a]));
-  for (const question of (await form.questions()).filter((q) => q.visible)) {
-    if (SENSITIVE.test(question.title)) throw new GiveUp('민감정보 요구');
+  const questions = await form.questions();
+  if (questions.some((q) => SENSITIVE.test(q.title))) throw new GiveUp('민감정보 요구');
+  for (const question of questions.filter((q) => q.visible)) {
     if (question.kind === 'consent') {
       await form.choose(question.index, consentAnswer(question));
       continue;
@@ -91,10 +92,11 @@ export async function applyForm(ctx: Context, form: NaverForm, profile: Profile,
   if (opened !== 'answering') return store.transition(event.id, 'failed', '폼을 열지 못함');
 
   try {
-    const plan = await planForm(ctx, form, profile, event, place.notice);
+    const allowed = profileFor(event, place.url, profile);
+    const plan = await planForm(ctx, form, allowed, event, place.notice);
     if (plan.needsActivity) return void holdForActivity(ctx, event.id);
     if (!plan.proceed) return store.transition(event.id, 'skipped', plan.reason.slice(0, 200));
-    await fillUntilSubmit(form, plan, profile);
+    await fillUntilSubmit(form, plan, allowed);
   } catch (err) {
     if (!(err instanceof GiveUp)) throw err;
     return store.transition(event.id, 'failed', err.message);
@@ -112,14 +114,10 @@ export async function nextNaverEvent(ctx: Context): Promise<{ event: EventRow; p
   if (today >= ctx.settings.naverPerDay) return null;
   const waiting = ctx.store
     .byStatus('naver_wait')
-    .filter((e) => !expiresTooSoon(e.deadline_at ? new Date(e.deadline_at) : null, ctx.now(), 0))
-    .sort((a, b) => (a.deadline_at ?? '9999').localeCompare(b.deadline_at ?? '9999'));
-  for (const event of waiting) {
-    const place = await locateForm(ctx, event);
-    if (place.url) return { event, place };
-  }
-  const first = waiting[0];
-  return first ? { event: first, place: { url: null, notice: '' } } : null;
+    .filter((e) => e.entry_url && !expiresTooSoon(e.deadline_at ? new Date(e.deadline_at) : null, ctx.now(), 0))
+    .sort(byDeadline);
+  const event = waiting[0];
+  return event ? { event, place: await locateForm(ctx, event) } : null;
 }
 
 export interface Tools {

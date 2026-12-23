@@ -5,7 +5,7 @@ import { dailyReport } from '../report/daily.ts';
 import { plainText, type SlackMessage } from '../shared/slack.ts';
 import { days, kstDate, kstDateTime, slackTs } from '../shared/time.ts';
 import { PERSONAS, type Persona } from './personas.ts';
-import { RELAYED_PICKLE } from './relay.ts';
+import { RELAYED_NAMES } from './relay.ts';
 
 const CURSOR = 'talk_cursor';
 const CALLS = 'talk_calls';
@@ -31,7 +31,7 @@ async function readChannel(ctx: Context): Promise<Line[]> {
     .sort((a, b) => a.ts.localeCompare(b.ts))
     .map((m) => {
       const byProgram = m.user === ctx.ids.manager || (m.app_id ?? m.bot_profile?.app_id) === ctx.ids.managerApp;
-      const own = byProgram && m.username !== RELAYED_PICKLE.name;
+      const own = byProgram && !RELAYED_NAMES.includes(m.username ?? '');
       return { ts: m.ts, own, speaker: byProgram ? (m.username ?? '프로그램') : '동우 계정', text: plainText(m.text!).slice(0, 3_000) };
     });
 }
@@ -109,7 +109,7 @@ export async function talk(ctx: Context): Promise<void> {
   const fresh = unseen(ctx, transcript);
   if (fresh.length === 0) return;
   ctx.store.setMeta(CURSOR, fresh.at(-1)!.ts);
-  await converse(ctx, '새로 올라온 글에 답한다. 자기 역할과 관련이 없거나 피클/뮤즈에게만 묻는 글이면 message 를 null 로 둔다.', transcript, 1);
+  await converse(ctx, '새로 올라온 글에 답한다. 자기 역할과 관련이 없거나 피클/뮤즈/버드에게만 묻는 글이면 message 를 null 로 둔다.', transcript, 1);
 }
 
 export async function meet(ctx: Context): Promise<void> {
