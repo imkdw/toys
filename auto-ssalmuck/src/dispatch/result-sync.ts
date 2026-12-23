@@ -1,0 +1,109 @@
+import { reportProblem, type Context } from '../context.ts';
+import { canTransition } from '../db/repository.ts';
+import type { SlackMessage } from '../shared/slack.ts';
+import { days, hours, slackTs } from '../shared/time.ts';
+import type { EventRow } from '../types.ts';
+import { parseCommand, parseResult } from './messages.ts';
+
+type Outcome = 'done' | 'reposted';
+
+function applyPickle(ctx: Context, event: EventRow, reply: SlackMessage): Outcome {
+  const result = parseResult(reply.text ?? '');
+  if (!result || result.id !== event.id) return 'done';
+  const current = ctx.store.get(event.id);
+  const note = result.note || null;
+  const needsNaver = result.outcome !== 'applied' && /네이버/.test(result.note);
+  const target = needsNaver ? 'naver_wait' : result.outcome;
+  if (current.status === target) {
+    if (note) ctx.store.update(event.id, { decision_reason: note });
+  } else if (canTransition(current.status, target)) {
+    ctx.store.transition(event.id, target, note ?? (result.outcome === 'applied' ? '피클 응모 완료' : null), {
+      ...(result.outcome === 'applied' ? { applied_at: ctx.now().toISOString() } : {}),
+    });
+  }
+  return 'done';
+}
+
+function applyOwner(ctx: Context, event: EventRow, reply: SlackMessage): Outcome {
+  const command = parseCommand(reply.text ?? '');
+  if (!command) return 'done';
+  const current = ctx.store.get(event.id);
+  const target = command === 'retry' ? 'approved' : command;
+  if (!canTransition(current.status, target)) return 'done';
+  if (command === 'retry') {
+    ctx.store.transition(event.id, 'approved', '사용자가 다시 요청', {
+      attempt: current.attempt + 1,
+      queue_ts: null,
+    });
+    return 'reposted';
+  }
+  ctx.store.transition(event.id, target, '사용자 답글', {
+    ...(command === 'applied' ? { applied_at: ctx.now().toISOString() } : {}),
+  });
+  return 'done';
+}
+
+function fromPickle(ctx: Context, message: SlackMessage): boolean {
+  if (message.user === ctx.ids.pickle) return true;
+  if ((message.app_id ?? message.bot_profile?.app_id) === ctx.ids.pickleApp) return true;
+  return message.user === ctx.ids.owner && parseResult(message.text ?? '') !== null;
+}
+
+async function syncEvent(ctx: Context, event: EventRow, latest: Map<string, string>, posted: SlackMessage[]): Promise<void> {
+  const seen = event.last_reply_ts ?? '0';
+  const replies = posted.filter(
+    (m) => event.queue_ts && m.ts > event.queue_ts && m.ts > seen && parseResult(m.text ?? '')?.id === event.id,
+  );
+  const ts = event.queue_ts;
+  if (ts && (latest.get(ts) ?? '0') > seen) {
+    const thread = await ctx.slack.replies(ctx.ids.queue, ts);
+    replies.push(...thread.filter((m) => m.ts !== ts && m.ts > seen));
+  }
+  replies.sort((a, b) => a.ts.localeCompare(b.ts));
+  for (const reply of replies) {
+    let outcome: Outcome = 'done';
+    if (fromPickle(ctx, reply) && !(reply.user === ctx.ids.owner && parseCommand(reply.text ?? ''))) outcome = applyPickle(ctx, event, reply);
+    else if (reply.user === ctx.ids.owner) outcome = applyOwner(ctx, event, reply);
+    ctx.store.update(event.id, { last_reply_ts: reply.ts });
+    if (outcome === 'reposted') return;
+  }
+}
+
+function sweepUnanswered(ctx: Context): void {
+  const limit = ctx.now().getTime() - hours(ctx.settings.unknownAfterHours);
+  for (const event of ctx.store.byStatus('queued')) {
+    if (event.queued_at && new Date(event.queued_at).getTime() <= limit) {
+      ctx.store.transition(event.id, 'unknown', '피클 결과가 오지 않음. 이미 응모됐을 수 있어 확인 필요');
+    }
+  }
+  for (const event of ctx.store.byStatus('unknown')) ctx.store.transition(event.id, 'needs_human', event.decision_reason);
+}
+
+function sweepExpired(ctx: Context): void {
+  for (const event of ctx.store.byStatus('approved', 'needs_human', 'naver_wait')) {
+    if (event.deadline_at && new Date(event.deadline_at) <= ctx.now()) ctx.store.transition(event.id, 'skipped', '마감 지남');
+  }
+}
+
+export async function sync(ctx: Context): Promise<void> {
+  const since = new Date(ctx.now().getTime() - days(ctx.settings.replyLookbackDays));
+  const latest = new Map<string, string>();
+  const posted: SlackMessage[] = [];
+  for (const message of await ctx.slack.history(ctx.ids.queue, slackTs(since))) {
+    if (fromPickle(ctx, message)) posted.push(message);
+    if (message.latest_reply) latest.set(message.ts, message.latest_reply);
+  }
+  let failed = false;
+  for (const event of ctx.store.posted(since)) {
+    try {
+      await syncEvent(ctx, event, latest, posted);
+    } catch (err) {
+      failed = true;
+      reportProblem(ctx, `${event.id} 답글 읽기 실패`, err);
+    }
+  }
+  if (!failed) {
+    sweepUnanswered(ctx);
+    sweepExpired(ctx);
+  }
+}

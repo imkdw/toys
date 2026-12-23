@@ -1,0 +1,10 @@
+[Unit]
+Description=이벤트 자동 응모 gather 예약
+
+[Timer]
+OnCalendar=*-*-* *:05:00 Asia/Seoul
+Persistent=true
+Unit=auto-ssalmuck@gather.service
+
+[Install]
+WantedBy=timers.target

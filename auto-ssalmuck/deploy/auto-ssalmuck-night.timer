@@ -1,0 +1,10 @@
+[Unit]
+Description=이벤트 자동 응모 night 예약
+
+[Timer]
+OnCalendar=*-*-* 22:30:00 Asia/Seoul
+Persistent=true
+Unit=auto-ssalmuck@night.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=이벤트 자동 응모 process 예약
+
+[Timer]
+OnCalendar=*-*-* *:0/10:00 Asia/Seoul
+Unit=auto-ssalmuck@process.service
+
+[Install]
+WantedBy=timers.target

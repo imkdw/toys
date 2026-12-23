@@ -1,0 +1,25 @@
+{
+  "name": "auto-ssalmuck",
+  "private": true,
+  "description": "무료 이벤트를 찾아 검수하고 응모 작업자에게 넘기며 스스로 소스와 전략을 개선하는 자동화",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "learned": "node src/learn/apply.ts",
+    "naver:profile": "ssh -t n100 '~/auto-ssalmuck/deploy/start.sh profile'",
+    "naver:login": "(sleep 8 && open http://localhost:8799) & ssh -t -L 8799:127.0.0.1:8799 n100 '~/auto-ssalmuck/deploy/start.sh naver-login'"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  },
+  "packageManager": "pnpm@11.8.0"
+}

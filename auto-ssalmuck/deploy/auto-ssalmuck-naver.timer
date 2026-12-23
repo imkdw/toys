@@ -1,0 +1,10 @@
+[Unit]
+Description=이벤트 자동 응모 naver 예약
+
+[Timer]
+OnCalendar=*-*-* 09..22:0/30:00 Asia/Seoul
+RandomizedDelaySec=10min
+Unit=auto-ssalmuck@naver.service
+
+[Install]
+WantedBy=timers.target

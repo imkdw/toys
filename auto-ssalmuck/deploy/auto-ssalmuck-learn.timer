@@ -1,0 +1,10 @@
+[Unit]
+Description=이벤트 자동 응모 learn 예약
+
+[Timer]
+OnCalendar=*-*-* 02,06,10,14,18,22:15:00 Asia/Seoul
+Persistent=true
+Unit=auto-ssalmuck@learn.service
+
+[Install]
+WantedBy=timers.target
