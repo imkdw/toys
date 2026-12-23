@@ -74,6 +74,7 @@ test('조건을 모두 채운 이벤트만 통과한다', async () => {
   assert.equal(await judged({ humanSteps: ['sns_activity'] }), 'rejected');
   assert.equal(await judged({ humanSteps: ['sns_activity'], rejectReasons: ['naver_login'] }), 'rejected');
   assert.equal(await judged({ rejectReasons: ['out_of_area'] }), 'rejected');
+  assert.equal(await judged({ verdict: 'human', rewardKind: 'cash', prize: '좌담회 참석 사례비 80,000원', rejectReasons: ['attendance_required'] }), 'rejected');
   assert.equal(await judged({ verdict: 'reject', rejectReasons: ['naver_login'] }), 'naver_wait');
   assert.equal(await judged({}, { loginProvider: '네이버' }), 'naver_wait');
   assert.equal(await judged({ verdict: 'reject', rejectReasons: ['naver_login', 'extra_cost'] }), 'rejected');

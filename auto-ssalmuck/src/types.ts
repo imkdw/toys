@@ -63,7 +63,7 @@ export const HUMAN_STEP_LABEL: Record<HumanStep, string> = {
 export const REJECT_REASONS = [
   'impersonation', 'sensitive_info', 'forced_app_install', 'automation_prohibited', 'unclear_prize_or_organizer', 'expired',
   'purchase_required', 'daily_attendance', 'page_unavailable',
-  'naver_login', 'extra_cost', 'out_of_area', 'ineligible',
+  'naver_login', 'extra_cost', 'out_of_area', 'ineligible', 'attendance_required',
 ] as const;
 export type RejectReason = (typeof REJECT_REASONS)[number];
 
@@ -81,6 +81,7 @@ export const REJECT_LABEL: Record<RejectReason, string> = {
   extra_cost: '추가 비용 발생',
   out_of_area: '서울 2호선 밖',
   ineligible: '참가 자격 없음',
+  attendance_required: '직접 참석 필요',
 };
 
 export const verdictSchema = z.object({

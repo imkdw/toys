@@ -6,7 +6,7 @@ export interface Entry {
   direct: boolean;
 }
 
-const EVENT_WORDS = /이벤트|퀴즈|설문|만족도|응모|추첨|경품|체험단|공모|투표|기프티콘|상품권|쿠폰|포인트|증정|사전\s*(?:예약|등록)|댓글|좌담회|모집|giveaway|sweepstake|contest|raffle|win\b/i;
+const EVENT_WORDS = /이벤트|퀴즈|설문|만족도|응모|추첨|경품|체험단|공모|투표|기프티콘|상품권|쿠폰|포인트|증정|사전\s*(?:예약|등록)|댓글|모집|giveaway|sweepstake|contest|raffle|win\b/i;
 const NOISE_HOSTS = /(^|\.)(t\.me|telegram\.org|kakao\.com|x\.com|twitter\.com|facebook\.com|instagram\.com|threads\.(net|com)|coupang\.com|googletagmanager\.com|play\.google\.com|apps\.apple\.com|w3\.org|schema\.org|purl\.org)$/i;
 const MENU_PATHS = /\/(category|categories|tag|tags|login|signin|join|member|mypage|my|notice|faq|privacy|terms|policy|search|page|author|about|guide|blog)(\/|$|\.)/i;
 const INSTAGRAM_WORDS = /인스타|릴스/;
