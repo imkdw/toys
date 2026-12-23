@@ -11,7 +11,7 @@ const ALLOWED: Record<Status, readonly Status[]> = {
   rejected: [],
   approved: ['publishing', 'skipped'],
   publishing: ['queued', 'approved'],
-  queued: ['approved', 'applied', 'needs_human', 'failed', 'unknown', 'naver_wait'],
+  queued: ['approved', 'applied', 'needs_human', 'failed', 'unknown', 'naver_wait', 'skipped'],
   unknown: ['needs_human'],
   needs_human: ['applied', 'skipped', 'failed', 'approved'],
   failed: ['approved', 'applied', 'needs_human', 'skipped'],

@@ -93,12 +93,6 @@
       "scope": "한국 거주자가 응모할 수 있는 해외 경품 추첨. Sweeps Atlas, Sweepstakes Advantage 등의 worldwide/international 목록과 브랜드 공식 페이지를 본다. 규정에서 한국 거주자 참가가 가능한지 확인하고, 배송비와 구매가 필요한 것은 뺀다"
     },
     {
-      "key": "contest",
-      "name": "공모전",
-      "engine": "codex",
-      "scope": "온라인으로만 제출하는 아이디어/슬로건/네이밍/AI 활용/동영상·숏폼 공모전 중 참가비와 대면 발표가 없는 것. 참가상이나 추첨 경품이 있는 것을 먼저 본다"
-    },
-    {
       "key": "preorder",
       "name": "사전예약/출시",
       "engine": "claude",
@@ -186,7 +180,7 @@
       "key": "election_law",
       "name": "법/인권/통일/보훈",
       "engine": "codex",
-      "scope": "선거관리위원회, 법제처, 인권위, 통일부, 보훈부, 국방부의 온라인 퀴즈와 공모"
+      "scope": "선거관리위원회, 법제처, 인권위, 통일부, 보훈부, 국방부의 온라인 퀴즈와 설문"
     },
     {
       "key": "assembly",
@@ -432,7 +426,7 @@
       "key": "dev_community",
       "name": "개발자/AI 이벤트",
       "engine": "claude",
-      "scope": "현금, 상품권, 기프티콘, 실물을 주는 개발자 설문, 클라우드 사업자 챌린지, 해커톤, AI 서비스 체험 후기 이벤트. 서비스 이용 크레딧만 주는 것은 뺀다"
+      "scope": "현금, 상품권, 기프티콘, 실물을 주는 개발자 설문, 클라우드 사업자 챌린지, AI 서비스 체험 후기 이벤트. 서비스 이용 크레딧만 주는 것은 뺀다"
     },
     {
       "key": "b2b",
@@ -507,18 +501,6 @@
       "scope": "다가오는 명절, 크리스마스, 새해, 밸런타인, 어린이날, 가정의 달과 각종 기념일 이벤트를 지금 날짜에 맞춰 찾는다"
     },
     {
-      "key": "idea_slogan",
-      "name": "슬로건/네이밍 공모",
-      "engine": "codex",
-      "scope": "제출이 짧은 슬로건, 네이밍, 삼행시, 표어, 아이디어 공모와 참가상 있는 공모"
-    },
-    {
-      "key": "photo_story",
-      "name": "사진/수기/사연 공모",
-      "engine": "codex",
-      "scope": "간단한 글이나 이미 있는 사진으로 응모하는 수기, 사연, 사진 공모. 경험을 꾸며야 하는 것은 뺀다"
-    },
-    {
       "key": "vote",
       "name": "투표/국민심사",
       "engine": "claude",
@@ -571,12 +553,6 @@
       "name": "해외 테크/게임 giveaway",
       "engine": "codex",
       "scope": "키보드, PC 부품, 게임 매체의 worldwide 추첨. SNS 활동 없이 이메일만으로 되는 것"
-    },
-    {
-      "key": "global_contest",
-      "name": "해외 온라인 대회",
-      "engine": "codex",
-      "scope": "참가비 없는 글로벌 디자인, 사진, AI, 데이터 대회 중 한국 거주자가 참가 가능한 것"
     },
     {
       "key": "credit_grant",
@@ -632,7 +608,6 @@
     "한국 거주자가 응모할 수 있는 해외 sweepstakes/giveaway 목록 사이트",
     "유튜브 구독/좋아요/댓글 응모와 크리에이터 나눔 이벤트",
     "네이버/티스토리 블로그 등에서 매일 이벤트를 정리해 올리는 곳",
-    "공모전, 아이디어, 슬로건, 해커톤, 참가상 있는 온라인 대회 목록",
     "포인트, 앱테크, 출석, 퀴즈 정답 정보 사이트",
     "책, 영화, 공연, 전시, 웹툰의 서평단/시사회/초대권 이벤트",
     "대학, 병원, 협회, 학회의 웹진과 뉴스레터 독자 이벤트"
@@ -671,18 +646,6 @@
     {
       "url": "https://thinkyou.co.kr/eventOp/index.asp",
       "name": "씽유 이벤트",
-      "kind": "aggregator",
-      "include": null
-    },
-    {
-      "url": "https://www.wevity.com/?c=find&gub=1&s=1",
-      "name": "위비티",
-      "kind": "aggregator",
-      "include": null
-    },
-    {
-      "url": "https://linkareer.com/list/contest",
-      "name": "링커리어",
       "kind": "aggregator",
       "include": null
     },

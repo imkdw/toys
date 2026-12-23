@@ -74,6 +74,8 @@ export function decide(event: EventRow, verdict: Verdict, now: Date, minHoursLef
   const needsNaver = verdict.rejectReasons.includes('naver_login') || /naver|네이버/i.test(event.login_provider ?? '');
   const rejects = verdict.rejectReasons.filter((r) => !LEFT_TO_APPLICANT.includes(r)).map((r) => REJECT_LABEL[r]);
   if (verdict.eventKind !== 'restaurant_trial' && ['other', 'other_game'].includes(verdict.rewardKind)) rejects.push('대상 보상 없음');
+  if (verdict.eventKind !== 'restaurant_trial' && [verdict.prize?.trim() || UNKNOWN, event.prize].every((prize) => prize === UNKNOWN)) rejects.push('경품 미확인');
+  if (verdict.eventKind !== 'restaurant_trial' && verdict.rewardKind === 'fan_item') rejects.push('사인/포토카드');
   if (verdict.eventKind !== 'restaurant_trial' && verdict.rewardKind === 'store_credit') rejects.push('자사 전용 적립금/크레딧');
   if (verdict.eventKind !== 'restaurant_trial' && verdict.rewardKind === 'baby_product') rejects.push('유아용품');
   if (!safeDestination(event.canonical_url) || !safeDestination(verdict.entryUrl ?? event.canonical_url)) rejects.push('의심스러운 응모 주소');
