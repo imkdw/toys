@@ -19,7 +19,7 @@ N100 서버가 후보를 찾고 공식 공지, 응모 조건, 경품을 검토�
 
 [원본 PNG](docs/system-architecture.png) / [편집용 SVG](docs/system-architecture.svg)
 
-파란 실선은 요청이 전달되는 방향이고 초록 점선은 처리 결과와 피드백이 돌아오는 방향입니다. 피클/뮤즈/버드는 Slack을 통해 서버와 통신합니다. 네이버 신청기는 N100에서 직접 실행합니다. 점선 상자의 버드는 채널을 연결해야 배정이 시작됩니다.
+파란 실선은 요청이 전달되는 방향이고 초록 점선은 처리 결과와 피드백이 돌아오는 방향입니다. 피클/뮤즈/버드는 Slack을 통해 서버와 통신합니다. 네이버 신청기는 N100에서 직접 실행합니다.
 
 ### 이벤트 한 건이 처리되는 과정
 
@@ -42,7 +42,7 @@ N100 서버가 후보를 찾고 공식 공지, 응모 조건, 경품을 검토�
 | <img src="docs/icons/codex.svg" width="18" alt=""> Codex / <img src="docs/icons/claude.svg" width="18" alt=""> Claude | 웹 탐색, 공식 출처와 조건 분석, 탐색 전략 제안 | [AI 호출](src/shared/ai.ts) / [검수 지침](prompts/verify.md) |
 | 피클 | 일반 응모와 설문, 영상 제출 건 인계 | [피클 지침](prompts/pickle.md) |
 | 뮤즈 | 일반 응모와 설문, 동영상/숏폼 제출 전담 | [뮤즈 지침](prompts/muse.md) |
-| 버드 | 일반 응모와 설문, 영상 제출 건 인계. `CHANNEL_BIRD`를 설정해야 배정 시작 | [버드 지침](prompts/bird.md) |
+| 버드 | 일반 응모와 설문, 영상 제출 건 인계 | [버드 지침](prompts/bird.md) |
 | 네이버 신청기 | 네이버폼, 블로그 활동, 네이버 로그인 기반 신청 | [신청기](src/naver/apply.ts) |
 | SQLite | 이벤트별 상태, 변경 이력, 설문 방문 주기, 탐색 성과 | [스키마](src/db/schema.sql) |
 
@@ -432,6 +432,6 @@ git diff -- config/settings.json
 
 ## 이미지 출처
 
-구조도의 [피클](https://play.google.com/store/apps/details?id=com.pickle.client&hl=ko&gl=KR)과 [Meta Muse](https://play.google.com/store/apps/details?id=com.facebook.aura&hl=ko&gl=KR) 아이콘은 각 앱의 Google Play 등록 이미지입니다. Node.js, SQLite, Slack 아이콘은 [Devicon](https://github.com/devicons/devicon), 네이버 아이콘은 [Simple Icons](https://simpleicons.org/)에서 가져왔습니다.
+구조도의 [피클](https://play.google.com/store/apps/details?id=com.pickle.client&hl=ko&gl=KR), [Meta Muse](https://play.google.com/store/apps/details?id=com.facebook.aura&hl=ko&gl=KR), [네이버 버드](https://play.google.com/store/apps/details?id=com.naver.nep&hl=ko&gl=KR) 아이콘은 각 앱의 Google Play 등록 이미지입니다. Node.js, SQLite, Slack 아이콘은 [Devicon](https://github.com/devicons/devicon), 네이버 아이콘은 [Simple Icons](https://simpleicons.org/)에서 가져왔습니다.
 
 Codex와 Claude 아이콘은 [Lobe Icons](https://github.com/lobehub/lobe-icons)에서 가져왔으며 [MIT 라이선스](docs/icons/LICENSE)를 따릅니다. 각 상표의 권리는 해당 소유자에게 있습니다.
