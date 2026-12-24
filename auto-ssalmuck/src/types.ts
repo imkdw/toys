@@ -90,6 +90,7 @@ export const verdictSchema = z.object({
   verdict: z.enum(['approve', 'human', 'reject']),
   reason: z.string(),
   videoRequired: z.boolean(),
+  videoPlace: z.enum(['none', 'file', 'blog', 'social']),
   rewardKind: z.enum(['cash', 'voucher', 'points', 'product', 'subscription', 'lol', 'maplestory', 'store_credit', 'baby_product', 'fan_item', 'other_game', 'other']),
   officialConfirmed: z.boolean(),
   officialSource: z.string().nullable(),
