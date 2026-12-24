@@ -17,18 +17,22 @@ export function withFallback(ask: Ask, store: RestStore, now: () => Date, log: (
   const isResting = (engine: Engine): boolean => Number(store.getMeta(restKey(engine)) ?? 0) > now().getTime();
   return async (question) => {
     const order: Engine[] = question.engine === 'codex' ? ['codex', 'claude'] : ['claude', 'codex'];
-    let failure: unknown = new CliError(order.join('/'), 'quota');
+    let crash: CliError | null = null;
     for (const engine of order) {
       if (isResting(engine)) continue;
       try {
         return await ask({ ...question, engine });
       } catch (err) {
+        if (err instanceof CliError && err.kind === 'exit') {
+          crash ??= err;
+          log(`${err.message}, 다른 AI 로 넘김`);
+          continue;
+        }
         if (!isExhausted(err)) throw err;
-        failure = err;
         store.setMeta(restKey(engine), String(now().getTime() + REST_MS));
         log(`${engine} 한도 또는 인증 문제로 30분 쉼`);
       }
     }
-    throw failure;
+    throw crash ?? new CliError(order.join('/'), 'quota');
   };
 }

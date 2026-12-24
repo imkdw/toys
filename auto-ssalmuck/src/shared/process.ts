@@ -19,7 +19,7 @@ export class CliError extends Error {
 }
 
 export function classifyFailure(output: string): CliFailure {
-  if (/usage limit|rate limit|hit your limit|quota|\b429\b/i.test(output)) return 'quota';
+  if (/(usage|rate|session|weekly|daily|opus|sonnet) limit|hit your [\w\s-]{0,30}limit|limit reached|quota|\b429\b/i.test(output)) return 'quota';
   if (/not logged in|please run \/login|log ?in again|unauthorized|authentication|\b401\b|token (has )?expired/i.test(output)) return 'auth';
   return 'exit';
 }

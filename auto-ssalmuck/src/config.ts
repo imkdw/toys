@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { TASKS } from './shared/ai.ts';
 import { WORKERS, type Worker } from './types.ts';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -41,7 +42,7 @@ const settingsSchema = z.object({
   replyLookbackDays: z.number().min(1),
   claudeModel: z.string().min(1),
   talkCallsPerDay: z.number().int().min(0),
-  codexReasoningEffort: z.enum(['low', 'medium', 'high']),
+  codexModels: z.record(z.enum(TASKS), z.object({ model: z.string().min(1), effort: z.enum(['low', 'medium', 'high']) })),
   maxOutstanding: z.number().int().min(1),
   scoutsPerRun: z.number().int().min(1),
   scoutConcurrency: z.number().int().min(1),

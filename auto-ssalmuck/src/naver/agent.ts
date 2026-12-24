@@ -89,6 +89,7 @@ export async function applyOnScreen(ctx: Context, screen: Screen, profile: Profi
     const masked = hideProfile(snapshot, profile);
     const plan = await ctx.ask({
       engine: 'codex',
+      task: 'naver',
       prompt: renderPrompt('naver-screen', {
         NOW: kstDateTime(ctx.now()),
         PROFILE: allowed ? describeProfile(allowed) : '{"tokens":[],"facts":[]}',

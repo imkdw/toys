@@ -32,6 +32,7 @@ export async function readSlackCandidates(ctx: Context): Promise<SlackCandidates
   if (posts.length === 0) return { candidates: [], commit };
   const answer = await ctx.ask({
     engine: 'claude',
+    task: 'convert',
     prompt: renderPrompt('convert', { NOW: kstDateTime(ctx.now()), POSTS: JSON.stringify(posts) }),
     schema: candidateListSchema,
     web: false,

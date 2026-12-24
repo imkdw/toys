@@ -4,14 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { z } from 'zod';
+import { loadSettings } from '../src/config.ts';
 import { createAsk } from '../src/shared/ai.ts';
 import { acquireLock } from '../src/shared/lock.ts';
 import { classifyFailure, CliError, runCli, type CliRequest } from '../src/shared/process.ts';
 import { createSlack } from '../src/shared/slack.ts';
 
 const schema = z.object({ n: z.number() });
-const question = { prompt: 'p', schema, web: false, timeoutMs: 1000 };
-const base = { claudeModel: 'sonnet', codexReasoningEffort: 'low', env: { PATH: '/bin', SLACK_BOT_TOKEN: 'secret' } };
+const question = { task: 'verify' as const, prompt: 'p', schema, web: false, timeoutMs: 1000 };
+const base = { claudeModel: 'sonnet', codexModels: loadSettings().codexModels, env: { PATH: '/bin', SLACK_BOT_TOKEN: 'secret' } };
 
 test('AI 에게 슬랙 토큰을 넘기지 않고 구조화 출력을 읽는다', async () => {
   const seen: CliRequest[] = [];
@@ -26,6 +27,9 @@ test('AI 에게 슬랙 토큰을 넘기지 않고 구조화 출력을 읽는다'
   assert.deepEqual(await ask({ ...question, engine: 'codex' }), { n: 1 });
   assert.deepEqual(await ask({ ...question, engine: 'claude' }), { n: 2 });
   assert.ok(seen.every((r) => !('SLACK_BOT_TOKEN' in r.env)));
+  await ask({ ...question, engine: 'codex', task: 'naver' });
+  const models = seen.filter((r) => r.command === 'codex').map((r) => r.args[r.args.indexOf('--model') + 1]);
+  assert.deepEqual(models, [base.codexModels.verify.model, base.codexModels.naver.model]);
 });
 
 test('잘못된 JSON 은 한 번 더 묻고 로그인 만료는 바로 실패한다', async () => {
@@ -37,7 +41,9 @@ test('잘못된 JSON 은 한 번 더 묻고 로그인 만료는 바로 실패한
   const auth = createAsk({ ...base, run: async () => { calls++; return JSON.stringify({ is_error: true, result: 'Not logged in' }); } });
   await assert.rejects(auth({ ...question, engine: 'claude' }), (e: CliError) => e.kind === 'auth');
   assert.equal(calls, 1);
-  assert.equal(classifyFailure('You have hit your limit'), 'quota');
+  for (const message of ['You have hit your limit', "You've hit your session limit", 'Weekly limit reached', "You've hit your usage limit"]) {
+    assert.equal(classifyFailure(message), 'quota');
+  }
 });
 
 test('오래 걸리는 명령은 끝낸다', async () => {

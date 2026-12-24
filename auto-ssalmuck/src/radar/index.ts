@@ -41,6 +41,7 @@ export async function radar(ctx: Context): Promise<void> {
   ctx.store.setMeta(TURN, String(turn + 1));
   const answer = await ctx.ask({
     engine: turn % 2 === 0 ? 'codex' : 'claude',
+    task: 'radar',
     prompt: renderPrompt('radar', { NOW: kstDateTime(ctx.now()), KNOWN: JSON.stringify(learning.seenFrom(SOURCE, 100)) }),
     schema: radarSchema,
     web: true,

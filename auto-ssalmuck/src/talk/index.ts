@@ -62,6 +62,7 @@ async function speak(ctx: Context, persona: Persona, topic: string, transcript: 
   if (!takeCall(ctx)) return;
   const answer = await ctx.ask({
     engine: persona.engine,
+    task: 'talk',
     prompt: renderPrompt('talk', {
       NOW: kstDateTime(ctx.now()),
       NAME: persona.name,

@@ -42,6 +42,7 @@ async function verifyOne(ctx: Context, event: EventRow, engine: Engine): Promise
   const pages = await inspectPages(ctx.readPage, event.canonical_url);
   const verdict = await ctx.ask({
     engine,
+    task: 'verify',
     prompt: renderPrompt('verify', { NOW: kstDateTime(ctx.now()), EVENT_JSON: describe(event, ctx.store.introducedAt(event.id)), PAGES: JSON.stringify(pages) }),
     schema: verdictSchema,
     web: true,

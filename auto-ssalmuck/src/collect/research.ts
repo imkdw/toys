@@ -19,6 +19,7 @@ export async function research(ctx: Context, scout: Strategy): Promise<Candidate
   const limit = ctx.settings.eventsPerScout;
   const answer = await ctx.ask({
     engine: scout.engine,
+    task: 'research',
     prompt: renderPrompt('research', {
       NOW: kstDateTime(ctx.now()),
       LIMIT: String(limit),

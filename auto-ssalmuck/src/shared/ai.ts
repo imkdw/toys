@@ -4,8 +4,17 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { CliError, classifyFailure, runCli, type CliRequest } from './process.ts';
 
+export const TASKS = ['verify', 'research', 'learn', 'radar', 'naver', 'talk', 'convert'] as const;
+export type Task = (typeof TASKS)[number];
+
+export interface CodexModel {
+  model: string;
+  effort: string;
+}
+
 export interface Question<T> {
   engine: 'codex' | 'claude';
+  task: Task;
   prompt: string;
   schema: z.ZodType<T>;
   web: boolean;
@@ -16,7 +25,7 @@ export type Ask = <T>(question: Question<T>) => Promise<T>;
 
 export interface AskOptions {
   claudeModel: string;
-  codexReasoningEffort: string;
+  codexModels: Record<Task, CodexModel>;
   env: Record<string, string | undefined>;
   run?: (req: CliRequest) => Promise<string>;
 }
@@ -53,13 +62,14 @@ export function createAsk(options: AskOptions): Ask {
     if (q.engine === 'codex') {
       const schemaPath = join(dir, 'schema.json');
       const outPath = join(dir, 'answer.json');
+      const { model, effort } = options.codexModels[q.task];
       await writeFile(schemaPath, schema);
       await run({
         command: 'codex',
         args: [
           'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules',
           '--color', 'never', '-c', `web_search="${q.web ? 'live' : 'disabled'}"`,
-          '-c', `model_reasoning_effort="${options.codexReasoningEffort}"`,
+          '--model', model, '-c', `model_reasoning_effort="${effort}"`,
           ...CODEX_DISABLED.flatMap((f) => ['--disable', f]),
           '--output-schema', schemaPath, '-o', outPath, '-',
         ],

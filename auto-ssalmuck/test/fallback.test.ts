@@ -16,7 +16,7 @@ test('한도에 걸린 AI 는 쉬고 다른 AI 가 이어받다가 시간이 지
     return q.schema.parse('ok');
   };
   const ask = withFallback(raw, h.store, h.ctx.now, () => undefined);
-  const question = { engine: 'claude' as const, prompt: '', schema: z.string(), web: false, timeoutMs: 1 };
+  const question = { engine: 'claude' as const, task: 'verify' as const, prompt: '', schema: z.string(), web: false, timeoutMs: 1 };
   await ask(question);
   await ask(question);
   assert.deepEqual(calls, ['claude', 'codex', 'codex']);
@@ -28,4 +28,23 @@ test('한도에 걸린 AI 는 쉬고 다른 AI 가 이어받다가 시간이 지
   h.advance(31 * 60_000);
   await ask(question);
   assert.equal(calls.at(-1), 'claude');
+});
+
+test('실행이 깨진 AI 는 쉬게 하지 않고 그 건만 다른 AI 에 넘긴다', async () => {
+  const h = harness();
+  const calls: string[] = [];
+  const failing = new Map([['codex', 'exit' as const]]);
+  const raw: Ask = async (q) => {
+    calls.push(q.engine);
+    const kind = failing.get(q.engine);
+    if (kind) throw new CliError(q.engine, kind);
+    return q.schema.parse('ok');
+  };
+  const ask = withFallback(raw, h.store, h.ctx.now, () => undefined);
+  const question = { engine: 'codex' as const, task: 'verify' as const, prompt: '', schema: z.string(), web: false, timeoutMs: 1 };
+  await ask(question);
+  await ask(question);
+  assert.deepEqual(calls, ['codex', 'claude', 'codex', 'claude']);
+  failing.set('claude', 'exit');
+  await assert.rejects(ask(question), /codex: 비정상 종료/);
 });

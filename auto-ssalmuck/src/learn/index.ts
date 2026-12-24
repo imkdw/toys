@@ -105,6 +105,7 @@ export async function learn(ctx: Context): Promise<void> {
     nextLenses(ctx).map((lens, i) =>
       ctx.ask({
         engine: i % 2 === 0 ? 'codex' : 'claude',
+        task: 'learn',
         prompt: renderPrompt('learn', {
           NOW: kstDateTime(ctx.now()),
           LENS: lens,

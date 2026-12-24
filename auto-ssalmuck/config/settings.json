@@ -14,7 +14,15 @@
   "replyLookbackDays": 45,
   "talkCallsPerDay": 40,
   "claudeModel": "sonnet",
-  "codexReasoningEffort": "medium",
+  "codexModels": {
+    "verify": { "model": "gpt-6-luna", "effort": "high" },
+    "research": { "model": "gpt-6-luna", "effort": "high" },
+    "learn": { "model": "gpt-6.2-sol", "effort": "low" },
+    "radar": { "model": "gpt-6.2-sol", "effort": "low" },
+    "naver": { "model": "gpt-6.1-terra", "effort": "medium" },
+    "talk": { "model": "gpt-6-luna", "effort": "medium" },
+    "convert": { "model": "gpt-6-luna", "effort": "medium" }
+  },
   "maxOutstanding": 5000,
   "scoutsPerRun": 10,
   "scoutConcurrency": 5,

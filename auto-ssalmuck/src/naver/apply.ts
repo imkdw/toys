@@ -68,6 +68,7 @@ export async function fillUntilSubmit(form: NaverForm, plan: FormPlan, profile: 
 export async function planForm(ctx: Context, form: NaverForm, profile: Profile, event: EventRow, notice: string): Promise<FormPlan> {
   return ctx.ask({
     engine: 'codex',
+    task: 'naver',
     prompt: renderPrompt('naver', {
       NOW: kstDateTime(ctx.now()),
       PROFILE: describeProfile(profile),

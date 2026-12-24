@@ -203,7 +203,8 @@ journalctl --user -u 'auto-ssalmuck@process.service' --since '2 hours ago' --no-
 | `unknownAfterHours` / `replyLookbackDays` | 168 / 45 | 결과 미수신 확인 전환 시간과 Slack 조회 일수 |
 | `maxFeeds` / `maxStrategies` | 1,000 / 300 | 소스와 탐색 전략 확장 상한 |
 | `lensesPerRun` / `talkCallsPerDay` | 5 / 40 | 개선 관점 수와 하루 대화 호출 상한 |
-| `claudeModel` / `codexReasoningEffort` | `sonnet` / `medium` | 서버의 두 CLI 호출 설정 |
+| `claudeModel` | `sonnet` | 서버의 Claude 호출 모델 |
+| `codexModels` | 작업별 지정 | 서버의 Codex 호출 모델과 추론 강도. [AI 사용량 제한](#ai-사용량-제한) 참고 |
 
 **처리량을 해석할 때**: `drain`은 승인된 건을 먼저 게시하고 최대 16건씩 검수한 뒤 다시 게시합니다. 따라서 `queuePerRun`은 10분 동안 발생한 모든 게시의 합계와 다를 수 있습니다. 워커가 느리면 먼저 `queued`와 `maxOutstanding`을 비교합니다. 수집량을 더 늘려도 워커의 처리 속도는 바뀌지 않습니다.
 
@@ -211,7 +212,16 @@ journalctl --user -u 'auto-ssalmuck@process.service' --since '2 hours ago' --no-
 
 ### AI 사용량 제한
 
-[대체 실행 로직](src/shared/fallback.ts)은 사용량 소진이나 인증 오류가 발생한 엔진을 30분간 쉬게 하고 다른 엔진을 시도합니다. 두 엔진을 모두 쓸 수 없으면 검수 대기 건을 남깁니다. 이 경우 일반 검수 실패 횟수를 소진하지 않습니다. 워커 앱의 사용량과 서버 CLI의 사용량은 구분해서 확인합니다.
+Codex는 작업 성격에 맞는 모델을 따로 씁니다. 지정하지 않으면 CLI 기본값인 최상위 모델이 호출되므로 새 작업을 추가할 때도 `codexModels`에 모델을 적습니다.
+
+| 작업 | 모델 / 추론 강도 | 이유 |
+|---|---|---|
+| `verify` / `research` | `gpt-6-luna` / `high` | 기준이 정해진 분류와 추출. 호출량이 가장 많음 |
+| `learn` / `radar` | `gpt-6.2-sol` / `low` | 여러 자료를 비교해 계획을 세우는 일. 호출이 적음 |
+| `naver` | `gpt-6.1-terra` / `medium` | 화면 해석과 양식 입력 |
+| `talk` / `convert` | `gpt-6-luna` / `medium` | 짧은 답변과 형식 변환 |
+
+[대체 실행 로직](src/shared/fallback.ts)은 Codex와 Claude 양방향으로 동작합니다. 사용량 소진이나 인증 오류가 발생한 엔진은 30분간 쉬게 하고 다른 엔진이 이어받습니다. 원인을 알 수 없는 비정상 종료는 쉬게 하지 않고 해당 건만 다른 엔진에 넘깁니다. 두 엔진을 모두 쓸 수 없으면 검수 대기 건을 남기고 다음 실행에서 다시 시도합니다. 이 경우 일반 검수 실패 횟수를 소진하지 않습니다. 워커 앱의 사용량과 서버 CLI의 사용량은 구분해서 확인합니다.
 
 ## 마감과 배정
 
