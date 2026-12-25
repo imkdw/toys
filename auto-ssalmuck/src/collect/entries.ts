@@ -96,7 +96,9 @@ export function entriesOf(base: string, html: string): Entry[] {
 
 export function guessDeadline(text: string, now: Date): string | null {
   const near = /마감/.exec(text);
-  const window = near ? text.slice(Math.max(0, near.index - 25), near.index + 25) : (/~\s*[\d.\/\-년월 ]+/.exec(text)?.[0] ?? '');
+  const around = near ? text.slice(Math.max(0, near.index - 25), near.index + 25) : (/~\s*[\d.\/\-년월 ]+/.exec(text)?.[0] ?? '');
+  const until = around.slice(around.lastIndexOf('~') + 1);
+  const window = /\d{1,2}\s?[.\-\/월]\s?\d{1,2}/.test(until) ? until : around;
   const pad = (n: string): string => n.padStart(2, '0');
   const full = [...window.matchAll(/(20\d\d)\s?[.\-\/년]\s?(\d{1,2})\s?[.\-\/월]\s?(\d{1,2})/g)].at(-1);
   if (full) return `${full[1]}-${pad(full[2]!)}-${pad(full[3]!)}`;

@@ -131,3 +131,9 @@ test('스스로 바꾼 내용을 슬랙에서 복사해 설정에 합치면 서�
   assert.deepEqual(changesBetween(merged, currentSources(h.store.learning)), []);
   assert.equal(merged.scouts.some((s) => s.key === second!.key), false);
 });
+
+test('기간으로 적힌 마감일은 끝나는 날을 읽는다', () => {
+  assert.equal(guessDeadline('12.01 ~ 12.31 마감', now), '2026-12-31');
+  assert.equal(guessDeadline('2026.12.01 ~ 12.31 마감', now), '2026-12-31');
+  assert.equal(guessDeadline('기간 2026.12.28 ~ 1.5', now), '2027-01-05');
+});
