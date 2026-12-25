@@ -177,3 +177,17 @@ test('공식 공지가 연결한 외부 폼만 인정하고 다른 폼은 전화
   }
   assert.equal(await judged({ officialSource: entryUrl, entryUrl }), 'rejected');
 });
+
+test('같은 신청서는 주소 꼬리와 안내 페이지가 달라도 한 번만 전달한다', async () => {
+  const form = 'https://docs.google.com/forms/d/e/1FAIabc/viewform';
+  const h = harness(answering(verdict({ entryUrl: form })));
+  h.ctx.readPage = async (url) => ({ kind: 'open', finalUrl: url, body: `<input name="phone"><a href="${form}">응모하기</a>` });
+  assert.equal((await intake(h.ctx, 'codex', [candidate({ officialUrl: `${form}?usp=dialog` })])).added, 1);
+  assert.equal((await intake(h.ctx, 'codex', [candidate({ officialUrl: `${form}?usp=header`, title: '다른 이름' })])).duplicate, 1);
+  await verify(h.ctx, 200);
+  assert.notEqual(h.store.get('EVT-000001').status, 'rejected');
+  await intake(h.ctx, 'codex', [candidate({ officialUrl: 'https://example.com/notice/9', title: '안내 페이지로 찾은 이름' })]);
+  await verify(h.ctx, 200);
+  assert.equal(h.store.get('EVT-000002').status, 'rejected');
+  assert.match(h.store.get('EVT-000002').decision_reason ?? '', /같은 신청서/);
+});

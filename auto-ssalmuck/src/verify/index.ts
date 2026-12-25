@@ -54,7 +54,9 @@ async function verifyOne(ctx: Context, event: EventRow, engine: Engine): Promise
     if (evidence !== 'confirmed') verdict.officialConfirmed = false;
   }
   const decision = decide(event, verdict, ctx.now(), ctx.settings.minHoursLeft, isReadable(pages));
-  ctx.store.transition(event.id, decision.status, decision.reason, {
+  const twin = decision.status === 'rejected' ? undefined : ctx.store.deliveredForm(verdict.entryUrl ?? event.canonical_url, event.id);
+  const status = twin ? 'rejected' : decision.status;
+  ctx.store.transition(event.id, status, twin ? `${twin.id} 와 같은 신청서` : decision.reason, {
     official_source: verdict.officialConfirmed ? verdict.officialSource : null,
     video_required: Number(verdict.videoRequired),
     entry_url: verdict.entryUrl ?? event.canonical_url,
@@ -65,7 +67,7 @@ async function verifyOne(ctx: Context, event: EventRow, engine: Engine): Promise
     ...(event.organizer === UNKNOWN && verdict.organizer ? { organizer: verdict.organizer.slice(0, 80) } : {}),
     ...(verdict.prize?.trim() && verdict.prize !== UNKNOWN ? { prize: verdict.prize.slice(0, 150) } : {}),
   });
-  ctx.log(`${event.id} ${decision.status} ${decision.score}점 ${event.title}`);
+  ctx.log(`${event.id} ${status} ${decision.score}점 ${event.title}`);
 }
 
 type Engine = 'codex' | 'claude';

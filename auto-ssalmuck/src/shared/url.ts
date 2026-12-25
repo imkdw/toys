@@ -18,6 +18,15 @@ export function canonicalize(input: string): string {
   return url.href;
 }
 
+export function formKey(input: string): string | null {
+  if (!URL.canParse(input)) return null;
+  const url = new URL(input);
+  const google = /^\/forms\/(?:u\/\d+\/)?d\/(e\/)?([\w-]+)/.exec(url.pathname);
+  if (url.hostname === 'docs.google.com' && google) return `google:${google[1] ?? ''}${google[2]}`;
+  const naver = /^\/response\/([\w-]+)/.exec(url.pathname);
+  return url.hostname === 'form.naver.com' && naver ? `naver:${naver[1]}` : null;
+}
+
 export function chooseCanonical(original: string, final: string): string {
   const from = new URL(original);
   const to = new URL(final);

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { kstDate, kstDayStart } from '../shared/time.ts';
+import { formKey } from '../shared/url.ts';
 import type { EventRow, InfoField, Status, Worker } from '../types.ts';
 import { Learning } from './learning.ts';
 import { Surveys } from './surveys.ts';
@@ -140,7 +141,7 @@ export class Store {
       const at = this.stamp();
       const existing = this.all<{ id: string }>(
         'SELECT id FROM events WHERE canonical_url = ? OR fingerprint = ? LIMIT 1', event.canonicalUrl, print,
-      )[0] ?? this.openTwin(event);
+      )[0] ?? this.listedForm(event.canonicalUrl) ?? this.deliveredForm(event.canonicalUrl) ?? this.openTwin(event);
       const id = existing?.id ?? this.nextId();
       if (!existing) {
         this.db
@@ -158,6 +159,29 @@ export class Store {
         .run(id, event.source, event.sourceUrl, at);
       return { id, created: !existing };
     });
+  }
+
+  private formRows(): { id: string; canonical_url: string; entry_url: string | null; status: Status; deadline_at: string | null }[] {
+    return this.all(
+      "SELECT id, canonical_url, entry_url, status, deadline_at FROM events WHERE canonical_url LIKE 'https://docs.google.com/forms/%' OR canonical_url LIKE 'https://form.naver.com/%' OR entry_url LIKE 'https://docs.google.com/forms/%' OR entry_url LIKE 'https://form.naver.com/%' ORDER BY id",
+    );
+  }
+
+  private listedForm(url: string): { id: string } | undefined {
+    const key = formKey(url);
+    return key ? this.formRows().find((row) => formKey(row.canonical_url) === key) : undefined;
+  }
+
+  deliveredForm(url: string, exceptId?: string): { id: string } | undefined {
+    const key = formKey(url);
+    if (!key) return undefined;
+    const now = this.stamp();
+    return this.formRows().find((row) =>
+      row.id !== exceptId
+      && row.status !== 'found'
+      && row.status !== 'rejected'
+      && (!row.deadline_at || row.deadline_at >= now)
+      && formKey(row.entry_url ?? row.canonical_url) === key);
   }
 
   private openTwin(event: NewEvent): { id: string } | undefined {
