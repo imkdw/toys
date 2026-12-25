@@ -1,0 +1,10 @@
+[Unit]
+Description=이벤트 자동 응모 %i 비정상 종료 알림
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/auto-ssalmuck/deploy/crash-alert.sh %i
+TimeoutStartSec=5min
+UMask=0077

@@ -2,10 +2,12 @@
 Description=이벤트 자동 응모 %i 실행
 Wants=network-online.target
 After=network-online.target
+OnFailure=auto-ssalmuck-crash@%i.service
 
 [Service]
 Type=oneshot
 WorkingDirectory=%h/auto-ssalmuck
 ExecStart=%h/auto-ssalmuck/deploy/start.sh run %i
+SuccessExitStatus=3
 TimeoutStartSec=3h
 UMask=0077

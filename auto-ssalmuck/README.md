@@ -175,13 +175,25 @@ journalctl --user -u 'auto-ssalmuck@process.service' --since '2 hours ago' --no-
 | 예약 | 주기 | 실행 순서 |
 |---|---|---|
 | [gather](deploy/auto-ssalmuck-gather.timer) | 매시 05분 | `scan`, `collect` 순으로 목록/기존 제보/AI 탐색 결과 수집 |
-| [process](deploy/auto-ssalmuck-process.timer) | 10분마다 | `sync`, `surveys`, `drain` 순으로 결과 동기화, 패널 요청, 검수/게시 |
-| [naver](deploy/auto-ssalmuck-naver.timer) | 09:00부터 22:30까지 30분마다 | 최대 10분 무작위 지연 후 네이버 신청 한 건 |
+| [process](deploy/auto-ssalmuck-process.timer) | 10분마다 | `sync`, `surveys`, `drain`, `health` 순으로 결과 동기화, 패널 요청, 검수/게시, 상태 점검 |
+| [naver](deploy/auto-ssalmuck-naver.timer) | 09:00부터 22:30까지 30분마다 | 최대 10분 무작위 지연 후 네이버 신청 한 건, 이어서 상태 점검 |
 | [learn](deploy/auto-ssalmuck-learn.timer) | 02/06/10/14/18/22시 15분 | `learn`, `radar`, `share` 순으로 전략 개선과 변경 공유 |
 | [night](deploy/auto-ssalmuck-night.timer) | 매일 22:30 | `report`, `inventory`, `meet` 순으로 일일 보고, 목록 공유, 회의 |
 | [talk](deploy/auto-ssalmuck-talk.timer) | 5분마다 | 워커 글 전달 후 새 대화가 있을 때 응답 |
 
 워커의 앱 예약은 별도입니다. 지침상 3시간마다 각자 배정된 요청을 처리하고 오후 9시에 채널별 실적을 보고합니다. 워커 앱에서 이벤트를 수집하는 예약은 일시정지합니다.
+
+### 장애 알림
+
+알림은 모두 `#응모-보고`에 사용자를 멘션해 올립니다.
+
+| 종류 | 알리는 조건 | 반복 |
+|---|---|---|
+| [실행 중 오류](src/report/daily.ts) | 단계 실패, 이전 실행 중단 | 같은 오류는 6시간에 한 번 |
+| [지속되는 문제](src/report/health.ts) | 네이버 로그인 풀림, 새 이벤트 4시간 없음, 피클 결과 8시간 없음, 서버 AI 중단, 수집 3시간/자기개선 9시간/네이버 14시간/일일 보고 27시간 미완료 | 해결될 때까지 24시간마다. 해결되면 멘션 없이 한 번 |
+| [비정상 종료](deploy/crash-alert.sh) | 프로그램이 스스로 알리지 못하고 종료 | 실행 종류마다 6시간에 한 번 |
+
+종료 코드 3은 오류를 이미 Slack에 알렸다는 뜻입니다. N100의 전원이나 인터넷이 끊기면 서버가 알림을 보낼 수 없습니다.
 
 ### 현재 설정값
 

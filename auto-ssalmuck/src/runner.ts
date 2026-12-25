@@ -9,6 +9,7 @@ import { share } from './learn/share.ts';
 import { naver } from './naver/index.ts';
 import { radar } from './radar/index.ts';
 import { alert, report } from './report/daily.ts';
+import { health } from './report/health.ts';
 import { postInventory } from './report/inventory.ts';
 import { meet, talk } from './talk/index.ts';
 import { verify } from './verify/index.ts';
@@ -27,17 +28,17 @@ async function drain(ctx: Context): Promise<void> {
 const verifyAll = async (ctx: Context): Promise<void> => void (await verify(ctx, ctx.settings.verifyPerRun));
 
 const STEPS = {
-  sync, muse: collectMuse, scan, collect, learn, radar, share, naver, verify: verifyAll, publish, surveys: requestSurveys, drain, report, inventory: postInventory, talk, meet,
+  sync, muse: collectMuse, scan, collect, learn, radar, share, naver, verify: verifyAll, publish, surveys: requestSurveys, drain, health, report, inventory: postInventory, talk, meet,
 };
 export type Step = keyof typeof STEPS;
 
 export const ROUTINES: Record<string, readonly Step[]> = {
   gather: ['scan', 'collect'],
-  process: ['sync', 'surveys', 'drain'],
+  process: ['sync', 'surveys', 'drain', 'health'],
   learn: ['learn', 'radar', 'share'],
   night: ['report', 'inventory', 'meet'],
   talk: ['talk'],
-  naver: ['naver'],
+  naver: ['naver', 'health'],
 };
 
 const STEP_LABEL: Record<Step, string> = {
@@ -52,6 +53,7 @@ const STEP_LABEL: Record<Step, string> = {
   publish: '게시',
   surveys: '설문 요청',
   drain: '검수와 게시',
+  health: '상태 점검',
   report: '일일 보고',
   inventory: '탐색 현황',
   talk: '대화',
@@ -61,7 +63,7 @@ const STEP_LABEL: Record<Step, string> = {
 
 const LANES: Record<string, string> = {
   gather: 'gather', muse: 'gather', scan: 'gather', collect: 'gather',
-  process: 'process', sync: 'process', verify: 'process', publish: 'process', surveys: 'process', drain: 'process',
+  process: 'process', sync: 'process', verify: 'process', publish: 'process', surveys: 'process', drain: 'process', health: 'process',
   learn: 'learn', radar: 'learn', share: 'learn',
   naver: 'naver', 'naver-login': 'naver',
 };
@@ -85,14 +87,17 @@ export async function execute(ctx: Context, command: string, steps: readonly Ste
       reportProblem(ctx, `${STEP_LABEL[step]} 실패`, err);
     }
   }
+  let alertError: unknown = null;
   if (ctx.problems.length > 0) {
     try {
       await alert(ctx, command, ctx.problems);
     } catch (err) {
+      alertError = err;
       reportProblem(ctx, '장애 알림 실패', err);
     }
   }
   const ok = ctx.problems.length === 0;
   ctx.store.finishRun(runId, ok ? 'ok' : 'problem', ok ? null : ctx.problems.join('\n').slice(0, 4_000));
+  if (alertError) throw alertError;
   return ok;
 }

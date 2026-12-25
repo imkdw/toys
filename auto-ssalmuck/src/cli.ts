@@ -21,9 +21,11 @@ import { createSlack, type Slack } from './shared/slack.ts';
 import { kstDateTime } from './shared/time.ts';
 import { STATUS_LABEL, STATUSES, type Status } from './types.ts';
 
+const ALERTED_EXIT = 3;
+
 const USAGE = `사용법: node src/cli.ts <명령> [--dry-run]
   run gather|process|naver|learn|night|talk
-  muse | scan | collect | learn | radar | share | verify | publish | surveys | drain | sync | report | inventory | talk | meet
+  muse | scan | collect | learn | radar | share | verify | publish | surveys | drain | sync | health | report | inventory | talk | meet
   pause | resume
   naver | naver-login | profile
   status | export
@@ -115,7 +117,7 @@ async function main(): Promise<number> {
       await relayWorkers(ctx);
       if (!(await hasNewTalk(ctx))) return 0;
     }
-    if (steps) return (await execute(ctx, command === 'run' ? target! : command!, steps)) ? 0 : 1;
+    if (steps) return (await execute(ctx, command === 'run' ? target! : command!, steps)) ? 0 : ALERTED_EXIT;
     if (command === 'profile') {
       await askProfile(ctx.profilePath);
       log('저장함');

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Context } from '../context.ts';
 import { BROWSER_DATA, openBrowser, type Tab } from '../shared/browser.ts';
-import { applyNext, NAVER_STOPPED } from './apply.ts';
+import { applyNext, NAVER_STOPPED, NaverStopped } from './apply.ts';
 import { createNaverForm } from './form.ts';
 import { loadProfile } from './profile.ts';
 import { createScreen } from './screen.ts';
@@ -45,6 +45,9 @@ export async function naver(ctx: Context): Promise<void> {
         await browser.close();
       }
     },
+  }).catch((err: unknown) => {
+    if (!(err instanceof NaverStopped)) throw err;
+    ctx.log(err.message);
   });
 }
 

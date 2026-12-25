@@ -257,6 +257,24 @@ export class Store {
     return this.all('SELECT source, COUNT(*) AS n FROM event_sources WHERE found_at >= ? GROUP BY source ORDER BY source', since.toISOString());
   }
 
+  lastFinishedRun(command: string): string | null {
+    return this.all<{ at: string | null }>("SELECT MAX(finished_at) AS at FROM runs WHERE command = ? AND outcome IN ('ok', 'problem')", command)[0]!.at;
+  }
+
+  lastFoundAt(): string | null {
+    return this.all<{ at: string | null }>('SELECT MAX(created_at) AS at FROM events')[0]!.at;
+  }
+
+  lastAnswerAt(): string | null {
+    return this.all<{ at: string | null }>(
+      "SELECT MAX(created_at) AS at FROM event_history WHERE from_status = 'queued' AND to_status IN ('applied', 'failed', 'needs_human', 'skipped', 'naver_wait')",
+    )[0]!.at;
+  }
+
+  queuedBefore(at: Date): number {
+    return this.all<{ n: number }>("SELECT COUNT(*) AS n FROM events WHERE status = 'queued' AND queued_at < ?", at.toISOString())[0]!.n;
+  }
+
   countByStatus(): { status: Status; n: number }[] {
     return this.all('SELECT status, COUNT(*) AS n FROM events GROUP BY status ORDER BY status');
   }

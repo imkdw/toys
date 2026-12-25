@@ -56,6 +56,6 @@ export async function alert(ctx: Context, command: string, problems: string[]): 
   const fresh = problems.filter((p) => !(kindOf(p) in recent));
   if (fresh.length === 0) return;
   const shown = fresh.slice(0, 15).map((p) => `- ${escapeText(p).slice(0, 300)}`);
-  await ctx.slack.post(ctx.ids.report, [`*${command} 실행 중 문제 ${fresh.length}건*`, ...shown].join('\n'));
+  await ctx.slack.post(ctx.ids.report, [`<@${ctx.ids.owner}> *${command} 실행 중 문제 ${fresh.length}건*`, ...shown].join('\n'));
   ctx.store.setMeta(ALERTED, JSON.stringify({ ...recent, ...Object.fromEntries(fresh.map((p) => [kindOf(p), now])) }));
 }

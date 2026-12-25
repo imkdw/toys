@@ -9,7 +9,7 @@ export interface RestStore {
 }
 
 const REST_MS = 30 * 60_000;
-const restKey = (engine: Engine): string => `rest_until:${engine}`;
+export const restKey = (engine: Engine): string => `rest_until:${engine}`;
 
 export const isExhausted = (err: unknown): boolean => err instanceof CliError && (err.kind === 'quota' || err.kind === 'auth');
 
