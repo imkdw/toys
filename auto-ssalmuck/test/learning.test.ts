@@ -137,3 +137,21 @@ test('기간으로 적힌 마감일은 끝나는 날을 읽는다', () => {
   assert.equal(guessDeadline('2026.12.01 ~ 12.31 마감', now), '2026-12-31');
   assert.equal(guessDeadline('기간 2026.12.28 ~ 1.5', now), '2027-01-05');
 });
+
+test('JSON 목록을 읽고 자동 참여를 금지한 이벤트와 SNS 링크는 뺀다', () => {
+  const body = JSON.stringify({ events: [
+    { title: '구보 퀴즈', url: 'https://form.naver.com/response/a', prize: '커피', organizer: '구청', deadline_kst: '2026-12-26 18:00' },
+    { title: '웹진 퀴즈', sourceUrl: 'https://webzine.test/1', reward: '쿠폰', deadline: '2026-12-27T23:30:00+09:00' },
+    { title: '댓글 행사', page: 'https://hub.test/events/1', prizes: [{ name: '상품권' }], host: { name: '시청' }, endsAt: '2026-12-28', agentPolicy: 'unspecified' },
+    { title: '금지 행사', page: 'https://hub.test/events/2', agentPolicy: 'forbidden' },
+    { title: '인스타 행사', url: 'https://www.instagram.com/p/1' },
+  ] });
+  const entries = entriesOf('https://hub.test/events.json', body);
+  assert.deepEqual(entries, [
+    { url: 'https://form.naver.com/response/a', text: '[2026-12-26 마감] 구보 퀴즈 | 경품: 커피 | 주최: 구청', direct: true },
+    { url: 'https://webzine.test/1', text: '[2026-12-27 마감] 웹진 퀴즈 | 경품: 쿠폰', direct: true },
+    { url: 'https://hub.test/events/1', text: '[2026-12-28 마감] 댓글 행사 | 경품: 상품권 | 주최: 시청', direct: false },
+  ]);
+  assert.equal(guessDeadline(entries[0]!.text, now), '2026-12-26');
+  assert.deepEqual(entriesOf('https://hub.test/events.json', '{"events": 1}'), []);
+});

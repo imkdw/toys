@@ -698,6 +698,84 @@
       "name": "쌀먹닷컴",
       "kind": "aggregator",
       "include": null
+    },
+    {
+      "url": "https://utilpick.com/api/events",
+      "name": "유틸픽 이벤트",
+      "kind": "aggregator",
+      "include": null
+    },
+    {
+      "url": "https://event.nalmada.net/events.json",
+      "name": "날마다.이벤트",
+      "kind": "aggregator",
+      "include": null
+    },
+    {
+      "url": "https://ddalkak.work/events.json",
+      "name": "딸깍워크 JSON",
+      "kind": "aggregator",
+      "include": null
+    },
+    {
+      "url": "https://chucheonin.com/events/",
+      "name": "추천인닷컴 이벤트",
+      "kind": "aggregator",
+      "include": null
+    },
+    {
+      "url": "https://korissue.mycafe24.com/index.php?option=3&sort=1",
+      "name": "대한민국 모든 경품이벤트",
+      "kind": "aggregator",
+      "include": null
+    },
+    {
+      "url": "https://myevent.kr/events",
+      "name": "마이이벤트",
+      "kind": "aggregator",
+      "include": null
+    },
+    {
+      "url": "https://jae-ik.github.io/benefits/",
+      "name": "요긴데이",
+      "kind": "aggregator",
+      "include": null
+    },
+    {
+      "url": "https://www.tipistip.com/bbs/board.php?bo_table=event",
+      "name": "팁is팁 이벤트",
+      "kind": "aggregator",
+      "include": null
+    },
+    {
+      "url": "https://cafe.daangn.com/oneul-ui-ssalme/boards/%F0%9F%8E%81-%EC%9D%B4%EB%B2%A4%ED%8A%B8%EC%A0%95%EB%B3%B4-vA4rVg1d",
+      "name": "당근 오늘의 쌀먹 이벤트정보",
+      "kind": "aggregator",
+      "include": null
+    },
+    {
+      "url": "https://reviewloger.com/new?category=life&region=national",
+      "name": "리뷰로거 생활 배송",
+      "kind": "aggregator",
+      "include": null
+    },
+    {
+      "url": "https://gogyeon.com/surveys/",
+      "name": "고견 설문",
+      "kind": "official",
+      "include": null
+    },
+    {
+      "url": "https://phdkim.net/board/survey/list",
+      "name": "김박사넷 설문",
+      "kind": "official",
+      "include": null
+    },
+    {
+      "url": "https://modu.go.kr/front/qustnrNew/qustnrNewList.do",
+      "name": "소통24 설문",
+      "kind": "official",
+      "include": null
     }
   ]
 }

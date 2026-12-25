@@ -90,7 +90,7 @@ const visitWith = (readBody: boolean): Visit => (url) =>
       (res) => {
         const hop = { status: res.statusCode ?? 0, location: res.headers.location ?? null };
         const contentType = res.headers['content-type'] ?? '';
-        if (!readBody || hop.status !== 200 || !/html|xml|text\/plain/i.test(contentType)) {
+        if (!readBody || hop.status !== 200 || !/html|xml|json|text\/plain/i.test(contentType)) {
           resolve(hop);
           res.destroy();
           return;

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { attribute, textOf } from '../verify/page.ts';
 
 export interface Entry {
@@ -68,7 +69,50 @@ function plainEntries(html: string): Entry[] {
   });
 }
 
+const eventListSchema = z.object({ events: z.array(z.unknown()) });
+const listedEventSchema = z.object({
+  title: z.string().min(1),
+  url: z.string().optional(),
+  sourceUrl: z.string().optional(),
+  page: z.string().optional(),
+  deadline_kst: z.string().nullish(),
+  deadline: z.string().nullish(),
+  endsAt: z.string().nullish(),
+  prize: z.string().nullish(),
+  reward: z.string().nullish(),
+  prizes: z.array(z.object({ name: z.string() })).nullish(),
+  organizer: z.string().nullish(),
+  host: z.object({ name: z.string() }).nullish(),
+  agentPolicy: z.string().nullish(),
+});
+
+function jsonEntries(base: string, body: string): Entry[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  const list = eventListSchema.safeParse(parsed);
+  if (!list.success) return [];
+  const home = new URL(base);
+  return list.data.events.flatMap((raw) => {
+    const item = listedEventSchema.safeParse(raw);
+    if (!item.success || item.data.agentPolicy === 'forbidden') return [];
+    const event = item.data;
+    const link = event.url ?? event.sourceUrl ?? event.page;
+    const url = link ? resolve(link, base) : null;
+    if (!url || isNoise(url)) return [];
+    const day = /^20\d\d-\d\d-\d\d/.exec(event.deadline_kst ?? event.deadline ?? event.endsAt ?? '')?.[0];
+    const prize = event.prize ?? event.reward ?? event.prizes?.map((p) => p.name).join(', ');
+    const organizer = event.organizer ?? event.host?.name;
+    const text = [`${day ? `[${day} 마감] ` : ''}${event.title}`, prize && `경품: ${prize}`, organizer && `주최: ${organizer}`].filter(Boolean).join(' | ');
+    return [{ url: url.href, text: text.slice(0, 400), direct: !sameSite(url, home) }];
+  });
+}
+
 export function entriesOf(base: string, html: string): Entry[] {
+  if (/^\s*[{[]/.test(html)) return jsonEntries(base, html);
   if (/<(rss|feed)\b/i.test(html.slice(0, 2_000))) return feedDocument(html, base);
   const home = new URL(base);
   const longest = new Map<string, { url: URL; text: string }>();
