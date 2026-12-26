@@ -31,6 +31,6 @@ for installed in "$HOME"/.config/systemd/user/auto-ssalmuck-*.timer; do
 done
 cp deploy/auto-ssalmuck@.service deploy/auto-ssalmuck-crash@.service deploy/auto-ssalmuck-*.timer "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
-systemctl --user enable --now auto-ssalmuck-{gather,process,naver,learn,night,talk}.timer
+systemctl --user enable --now auto-ssalmuck-{gather,process,learn,night,talk}.timer
 systemctl --user list-timers 'auto-ssalmuck-*' --no-pager
 REMOTE

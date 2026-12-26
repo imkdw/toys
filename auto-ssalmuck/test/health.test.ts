@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { publish } from '../src/dispatch/publisher.ts';
-import { NAVER_STOPPED } from '../src/naver/apply.ts';
 import { health, troubles } from '../src/report/health.ts';
 import { execute } from '../src/runner.ts';
 import { restKey } from '../src/shared/fallback.ts';
@@ -11,11 +10,12 @@ import { harness, IDS, seed, type Harness } from './helpers.ts';
 const reports = (h: Harness): string[] => h.slack.messages(IDS.report).map((m) => m.text ?? '');
 const keys = (h: Harness): string[] => troubles(h.ctx).map((t) => t.key);
 
-test('네이버 로그인이 풀리면 멘션하고 하루마다 다시 알리다가 해결되면 한 번 알린다', async () => {
+test('문제가 생기면 멘션하고 하루마다 다시 알리다가 해결되면 한 번 알린다', async () => {
   const h = harness();
-  h.store.setMeta(NAVER_STOPPED, 'true');
+  h.store.finishRun(h.store.startRun('night'), 'ok', null);
+  h.advance(hours(28));
   await health(h.ctx);
-  assert.match(reports(h)[0]!, /^<@UOWNER>[\s\S]*naver:login/);
+  assert.match(reports(h)[0]!, /^<@UOWNER>[\s\S]*일일 보고/);
   h.advance(hours(23));
   await health(h.ctx);
   assert.equal(reports(h).length, 1);
@@ -23,7 +23,7 @@ test('네이버 로그인이 풀리면 멘션하고 하루마다 다시 알리�
   await health(h.ctx);
   assert.equal(reports(h).length, 2);
   assert.match(reports(h)[0]!, /계속됨/);
-  h.store.setMeta(NAVER_STOPPED, 'false');
+  h.store.finishRun(h.store.startRun('night'), 'ok', null);
   await health(h.ctx);
   await health(h.ctx);
   assert.equal(reports(h).length, 3);

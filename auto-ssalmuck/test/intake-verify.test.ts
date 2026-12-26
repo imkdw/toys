@@ -78,8 +78,10 @@ test('조건을 모두 채운 이벤트만 통과한다', async () => {
   assert.equal(await judged({ videoRequired: true, videoPlace: 'file' }), 'approved');
   assert.equal(await judged({ rejectReasons: ['out_of_area'] }), 'rejected');
   assert.equal(await judged({ verdict: 'human', rewardKind: 'cash', prize: '좌담회 참석 사례비 80,000원', rejectReasons: ['attendance_required'] }), 'rejected');
-  assert.equal(await judged({ verdict: 'reject', rejectReasons: ['naver_login'] }), 'naver_wait');
-  assert.equal(await judged({}, { loginProvider: '네이버' }), 'naver_wait');
+  assert.equal(await judged({ verdict: 'reject', rejectReasons: ['naver_login'] }), 'rejected');
+  assert.equal(await judged({ videoRequired: true, videoPlace: 'file', rejectReasons: ['naver_login'] }), 'rejected');
+  assert.equal(await judged({}, { loginProvider: '네이버' }), 'rejected');
+  assert.equal(await judged({}, { loginProvider: '카카오 또는 네이버' }), 'approved');
   assert.equal(await judged({ verdict: 'reject', rejectReasons: ['naver_login', 'extra_cost'] }), 'rejected');
   assert.equal(await judged({ taxBurden: 'winner' }), 'rejected');
   assert.equal(await judged({ eventKind: 'product_trial', prizeValueWon: 300_000 }), 'rejected');

@@ -1,6 +1,5 @@
 import type { Context } from '../context.ts';
 import { isPaused } from '../dispatch/publisher.ts';
-import { NAVER_STOPPED } from '../naver/apply.ts';
 import { restKey } from '../shared/fallback.ts';
 import { hours, kstDateTime } from '../shared/time.ts';
 
@@ -26,7 +25,6 @@ const ENGINE_SETTLE_MS = hours(2);
 const EXPECTED_RUNS = [
   { command: 'gather', label: '후보 수집', limitHours: 3 },
   { command: 'learn', label: '자기개선', limitHours: 9 },
-  { command: 'naver', label: '네이버 신청', limitHours: 14 },
   { command: 'night', label: '일일 보고', limitHours: 27 },
 ];
 
@@ -37,11 +35,6 @@ export function troubles(ctx: Context): Trouble[] {
   const now = ctx.now().getTime();
   const found: Trouble[] = [];
   const add = (key: string, text: string, settleMs = 0): void => void found.push({ key, text, settleMs });
-
-  if (ctx.store.getMeta(NAVER_STOPPED) === 'true') {
-    const held = ctx.store.byStatus('naver_wait').length;
-    add('naver', `네이버 로그인이 풀렸거나 추가 확인이 필요해 ${held}건이 멈춤. 맥의 프로젝트 폴더에서 \`pnpm naver:login\` 실행`);
-  }
 
   const stalled = EXPECTED_RUNS.filter(({ command, limitHours }) => olderThan(ctx.store.lastFinishedRun(command), now, hours(limitHours)));
   for (const { command, label } of stalled) add(`run:${command}`, `${label} 작업이 ${since(ctx.store.lastFinishedRun(command)!)} 끝난 적이 없음`);

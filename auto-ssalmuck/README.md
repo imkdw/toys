@@ -19,7 +19,7 @@ N100 서버가 후보를 찾고 공식 공지, 응모 조건, 경품을 검토�
 
 [원본 PNG](docs/system-architecture.png) / [편집용 SVG](docs/system-architecture.svg)
 
-파란 실선은 요청이 전달되는 방향이고 초록 점선은 처리 결과와 피드백이 돌아오는 방향입니다. 피클/뮤즈/버드는 Slack을 통해 서버와 통신합니다. 네이버 신청기는 N100에서 직접 실행합니다.
+파란 실선은 요청이 전달되는 방향이고 초록 점선은 처리 결과와 피드백이 돌아오는 방향입니다. 피클/뮤즈/버드는 Slack을 통해 서버와 통신합니다. 구조도의 네이버 신청기는 현재 예약 실행하지 않습니다.
 
 ### 이벤트 한 건이 처리되는 과정
 
@@ -43,7 +43,7 @@ N100 서버가 후보를 찾고 공식 공지, 응모 조건, 경품을 검토�
 | 피클 | 일반 응모와 설문, 영상 제출 건 인계 | [피클 지침](prompts/pickle.md) |
 | 뮤즈 | 일반 응모와 설문, 동영상/숏폼 제출 전담 | [뮤즈 지침](prompts/muse.md) |
 | 버드 | 일반 응모와 설문, 영상 제출 건 인계 | [버드 지침](prompts/bird.md) |
-| 네이버 신청기 | 네이버폼, 블로그 활동, 네이버 로그인 기반 신청 | [신청기](src/naver/apply.ts) |
+| 네이버 신청기 | 현재 사용하지 않음. 네이버 로그인 필수 이벤트는 검수에서 제외 | [신청기](src/naver/apply.ts) |
 | SQLite | 이벤트별 상태, 변경 이력, 설문 방문 주기, 탐색 성과 | [스키마](src/db/schema.sql) |
 
 ## 설치와 배포
@@ -115,14 +115,14 @@ ssh n100 'systemctl --user list-timers "auto-ssalmuck-*" --no-pager'
 ./deploy/start.sh status
 ./deploy/start.sh list queued
 ./deploy/start.sh list needs_human
-./deploy/start.sh list naver_wait
+./deploy/start.sh list approved
 systemctl --user list-timers 'auto-ssalmuck-*' --no-pager
 journalctl --user -u 'auto-ssalmuck@process.service' --since '2 hours ago' --no-pager
 ```
 
 | 목적 | 명령 | 주의할 점 |
 |---|---|---|
-| 새 요청 게시 일시정지 | `./deploy/start.sh pause` | 기존 Slack 요청, 워커 자체 예약, 수집과 네이버 신청은 계속될 수 있음 |
+| 새 요청 게시 일시정지 | `./deploy/start.sh pause` | 기존 Slack 요청, 워커 자체 예약, 수집은 계속될 수 있음 |
 | 게시 재개 | `./deploy/start.sh resume` | 다음 게시 단계에서 남은 한도만큼 배정 |
 | 보고서 미리 보기 | `./deploy/start.sh report --dry-run` | Slack 전송 대신 터미널 출력 |
 | 결과만 동기화 | `./deploy/start.sh sync` | 실제 상태가 바뀔 수 있음 |
@@ -144,7 +144,7 @@ journalctl --user -u 'auto-ssalmuck@process.service' --since '2 hours ago' --no-
 | `approved` | 게시 대기 | 검수를 통과하고 게시 순서를 기다림 | 게시 중지, 채널 연결, 일일/대기 한도 |
 | `publishing` | 게시 중 | Slack 게시 도중 | 재실행 시 기존 요청을 찾아 중복 게시 방지 |
 | `queued` | 응모 대기 | 워커에게 전달됨 | 원래 채널의 리액션과 답글 |
-| `naver_wait` | 네이버 보관 | 네이버 신청 대기 | 검수 주소, 로그인, 프로필, 일일 상한 |
+| `naver_wait` | 네이버 보관 | 이전에 보관한 네이버 신청 건 | 다음 `sync`에서 `skipped`로 정리 |
 | `submitting` | 제출 중 | 네이버 신청기가 제출하는 중 | 실제 완료 여부를 확인하기 전 재제출 금지 |
 | `unknown` | 결과 없음 | 제출 결과가 모호함 | 다음 동기화에서 `needs_human`으로 전환 |
 | `needs_human` | 확인 필요 | 사용자가 직접 확인해야 함 | 인증, 제출 여부, 장기 무응답 |
@@ -161,7 +161,6 @@ journalctl --user -u 'auto-ssalmuck@process.service' --since '2 hours ago' --no-
 | 마감 임박 건이 채널 아래 묻힘 | 요청의 `~월/일`, 워커의 최근 실행 기록 | 새 글만 읽고 기존 대기를 빠뜨렸는지 확인. 처리 순서는 마감순 |
 | 완료 리액션이 있는데 계속 대기 | 채널, 원문 스레드, 작성자 ID, `process` 로그 | 원문에 결과가 있는지 확인 후 동기화. 새로 응모하지 않음 |
 | 7일 이상 결과가 없음 | `unknownAfterHours`, `needs_human` | 제출 내역 확인 후 `완료` 또는 `다시` 선택 |
-| 네이버가 멈춤 | 로그인 필요 표시, `entry_url`, 브라우저 경로 | 세션 만료는 QR 재로그인. 검수 주소가 없는 건은 출처와 양식 재확인 |
 | 설문 요청이 반복됨 | 같은 ID의 발행일, 마지막 결과, 진행 중인 세션 | 기존 실행에 맡기고 최신 요청만 확인. 사이트 폐쇄라면 `중단` 사유 기록 |
 | 같은 실행이 진행 중이라고 나옴 | 해당 서비스의 상태와 로그 | 기존 실행이 끝나는지 확인. 잠금 DB를 임의 삭제하지 않음 |
 | 설정을 바꿔도 전략 문구가 예전 그대로임 | SQLite에 같은 키가 이미 있는지 | 실행 중인 전략과 초기 설정의 차이를 확인하고 학습 내역을 검토 |
@@ -176,7 +175,6 @@ journalctl --user -u 'auto-ssalmuck@process.service' --since '2 hours ago' --no-
 |---|---|---|
 | [gather](deploy/auto-ssalmuck-gather.timer) | 매시 05분 | `scan`, `collect` 순으로 목록/기존 제보/AI 탐색 결과 수집 |
 | [process](deploy/auto-ssalmuck-process.timer) | 10분마다 | `sync`, `surveys`, `drain`, `health` 순으로 결과 동기화, 패널 요청, 검수/게시, 상태 점검 |
-| [naver](deploy/auto-ssalmuck-naver.timer) | 09:00부터 22:30까지 30분마다 | 최대 10분 무작위 지연 후 네이버 신청 한 건, 이어서 상태 점검 |
 | [learn](deploy/auto-ssalmuck-learn.timer) | 02/06/10/14/18/22시 15분 | `learn`, `radar`, `share` 순으로 전략 개선과 변경 공유 |
 | [night](deploy/auto-ssalmuck-night.timer) | 매일 22:30 | `report`, `inventory`, `meet` 순으로 일일 보고, 목록 공유, 회의 |
 | [talk](deploy/auto-ssalmuck-talk.timer) | 5분마다 | 워커 글 전달 후 새 대화가 있을 때 응답 |
@@ -190,7 +188,7 @@ journalctl --user -u 'auto-ssalmuck@process.service' --since '2 hours ago' --no-
 | 종류 | 알리는 조건 | 반복 |
 |---|---|---|
 | [실행 중 오류](src/report/daily.ts) | 단계 실패, 이전 실행 중단 | 같은 오류는 6시간에 한 번 |
-| [지속되는 문제](src/report/health.ts) | 네이버 로그인 풀림, 새 이벤트 4시간 없음, 피클 결과 8시간 없음, 서버 AI 중단, 수집 3시간/자기개선 9시간/네이버 14시간/일일 보고 27시간 미완료 | 해결될 때까지 24시간마다. 해결되면 멘션 없이 한 번 |
+| [지속되는 문제](src/report/health.ts) | 새 이벤트 4시간 없음, 피클 결과 8시간 없음, 서버 AI 중단, 수집 3시간/자기개선 9시간/일일 보고 27시간 미완료 | 해결될 때까지 24시간마다. 해결되면 멘션 없이 한 번 |
 | [비정상 종료](deploy/crash-alert.sh) | 프로그램이 스스로 알리지 못하고 종료 | 실행 종류마다 6시간에 한 번 |
 
 종료 코드 3은 오류를 이미 Slack에 알렸다는 뜻입니다. N100의 전원이나 인터넷이 끊기면 서버가 알림을 보낼 수 없습니다.
@@ -260,8 +258,7 @@ Codex는 작업 성격에 맞는 모델을 따로 씁니다. 지정하지 않으
 | 인스타그램 릴스, 네이버 클립, 유튜브/쇼츠, 틱톡 등 블로그 밖 영상 게시 필수 | 제외. 블로그 후기를 함께 받아도 동일 |
 | 응모 폼에 영상 파일 제출 또는 블로그 글 안에 영상 포함 필수 | 피클이 처리. 뮤즈의 배정 비율이 0보다 크면 뮤즈 전담 |
 | 영상 제출이 선택 사항 | 일반 배정 |
-| 영상 제출과 네이버 로그인 동시 필수 | 뮤즈가 기존 공식 로그인 세션으로 처리 가능한지 확인. 불가능하면 실패로 기록 |
-| 그 밖의 네이버 로그인/블로그 활동 필수 | 서버의 `naver_wait` 대기열 |
+| 네이버 로그인 필수. 네이버 블로그 이웃 추가/공감/댓글, 로그인이 필요한 네이버폼 포함 | 제외. 네이버 외의 방법으로도 신청할 수 있으면 일반 배정 |
 | 이미 가입한 설문 패널 | 가입을 처리한 워커에게 다시 요청 |
 
 ## 검수 기준
@@ -372,6 +369,8 @@ Codex는 작업 성격에 맞는 모델을 따로 씁니다. 지정하지 않으
 재방문 날짜는 한국 날짜 기준입니다. 설정값 `surveySitesPerDay`는 요청하는 **사이트 수**를 제한합니다. 사이트 안에서 답하는 개별 설문 수와는 다릅니다. [방문 주기 계산](src/db/surveys.ts) / [요청과 결과 동기화](src/dispatch/surveys.ts)
 
 ## 네이버 신청
+
+네이버 로그인이 필수인 이벤트는 제외하므로 신청기는 예약 실행하지 않습니다. 아래는 코드에 남아 있는 신청기의 동작입니다.
 
 네이버 신청기는 한 번에 한 건을 처리합니다. 검수한 입력 주소가 있는 대기 건 중 마감이 가장 빠른 것을 먼저 고릅니다. 폼이 있는 늦은 행사 때문에 더 급한 화면 작업이 밀리지 않게 합니다.
 

@@ -3,7 +3,7 @@ import { requestChannels } from '../config.ts';
 import { canTransition } from '../db/repository.ts';
 import type { SlackMessage } from '../shared/slack.ts';
 import { days, hours, slackTs } from '../shared/time.ts';
-import type { EventRow } from '../types.ts';
+import { REJECT_LABEL, type EventRow } from '../types.ts';
 import { isChecked, parseCommand, parseHandoff, parseReply, parseResult, parseSurvey } from './messages.ts';
 import { channelOf, isActive } from './publisher.ts';
 import { registerIfPanel, syncSurveys } from './surveys.ts';
@@ -57,8 +57,7 @@ function applyWorker(ctx: Context, event: EventRow, reply: SlackMessage): Outcom
   if (!result) return 'done';
   const current = ctx.store.get(event.id);
   const note = result.note || null;
-  const needsNaver = !event.video_required && result.outcome !== 'applied' && /네이버/.test(result.note);
-  const target = needsNaver ? 'naver_wait' : result.outcome;
+  const target = result.outcome;
   if (current.status === target) {
     if (note) ctx.store.update(event.id, { decision_reason: note });
   } else if (canTransition(current.status, target)) {
@@ -135,9 +134,13 @@ function sweepUnanswered(ctx: Context): void {
 }
 
 function sweepExpired(ctx: Context): void {
-  for (const event of ctx.store.byStatus('approved', 'needs_human', 'naver_wait')) {
+  for (const event of ctx.store.byStatus('approved', 'needs_human')) {
     if (event.deadline_at && new Date(event.deadline_at) <= ctx.now()) ctx.store.transition(event.id, 'skipped', '마감 지남');
   }
+}
+
+function dropNaverWaiting(ctx: Context): void {
+  for (const event of ctx.store.byStatus('naver_wait')) ctx.store.transition(event.id, 'skipped', REJECT_LABEL.naver_login);
 }
 
 export async function sync(ctx: Context): Promise<void> {
@@ -161,6 +164,7 @@ export async function sync(ctx: Context): Promise<void> {
     }
   }
   syncHandoffs(ctx, posted);
+  dropNaverWaiting(ctx);
   if (!failed) {
     sweepUnanswered(ctx);
     sweepExpired(ctx);

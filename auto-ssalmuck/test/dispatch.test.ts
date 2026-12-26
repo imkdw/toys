@@ -435,16 +435,17 @@ test('검수한 묶음이 끝날 때마다 게시하고 같은 장애는 반복�
   assert.equal(h.slack.messages(IDS.report).length, 1);
 });
 
-test('피클이 네이버 로그인 때문에 못 한 이벤트는 보관하고 마감이 지나면 정리한다', async () => {
+test('피클이 네이버 로그인 때문에 못 한 이벤트는 실패로 남기고 보관 중이던 건은 정리한다', async () => {
   const h = harness();
   const id = seed(h, 1);
   await publish(h.ctx);
   h.slack.reply(IDS.queue, h.store.get(id).queue_ts!, IDS.pickle, `RESULT ${id} FAILED 네이버 로그인`);
   await sync(h.ctx);
-  assert.equal(h.store.get(id).status, 'naver_wait');
-  h.advance(days(45));
+  assert.equal(h.store.get(id).status, 'failed');
+  const held = seed(h, 2);
+  h.store.db.prepare("UPDATE events SET status = 'naver_wait' WHERE id = ?").run(held);
   await sync(h.ctx);
-  assert.equal(h.store.get(id).status, 'skipped');
+  assert.equal(h.store.get(held).status, 'skipped');
 });
 
 test('영상 제출은 뮤즈가 켜져 있으면 뮤즈에게만 보내고 시청은 일반 배정한다', async () => {

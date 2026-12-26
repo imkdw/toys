@@ -4,7 +4,8 @@ import {
   HUMAN_STEP_LABEL, REJECT_LABEL, UNKNOWN, type Candidate, type EventRow, type InfoField, type RejectReason, type Verdict,
 } from '../types.ts';
 
-const LEFT_TO_APPLICANT: readonly RejectReason[] = ['naver_login', 'daily_attendance'];
+const LEFT_TO_APPLICANT: readonly RejectReason[] = ['daily_attendance'];
+const NAVER_ONLY_LOGIN = /^(?:네이버|naver)\s*(?:로그인|계정|아이디|id|폼|블로그|카페)?$/i;
 const FORBIDDEN_FIELDS: readonly InfoField[] = ['id_number', 'bank_account', 'password'];
 
 export function expiresTooSoon(deadline: Date | null, now: Date, minHoursLeft: number): boolean {
@@ -29,7 +30,7 @@ function taxProblem(verdict: Verdict): string | null {
 }
 
 export interface Decision {
-  status: 'approved' | 'rejected' | 'naver_wait';
+  status: 'approved' | 'rejected';
   reason: string;
   score: number;
   deadline: Date | null;
@@ -71,8 +72,8 @@ export function decide(event: EventRow, verdict: Verdict, now: Date, minHoursLef
   const note = verdict.reason.replace(/\s+/g, ' ').trim().slice(0, 200);
   const withNote = (labels: string[]): string => [...new Set(labels), ...(note ? [note] : [])].join(' / ');
 
-  const needsNaver = verdict.rejectReasons.includes('naver_login') || /naver|네이버/i.test(event.login_provider ?? '');
   const rejects = verdict.rejectReasons.filter((r) => !LEFT_TO_APPLICANT.includes(r)).map((r) => REJECT_LABEL[r]);
+  if (NAVER_ONLY_LOGIN.test(event.login_provider?.trim() ?? '')) rejects.push(REJECT_LABEL.naver_login);
   if (verdict.eventKind !== 'restaurant_trial' && ['other', 'other_game'].includes(verdict.rewardKind)) rejects.push('대상 보상 없음');
   if (verdict.eventKind !== 'restaurant_trial' && [verdict.prize?.trim() || UNKNOWN, event.prize].every((prize) => prize === UNKNOWN)) rejects.push('경품 미확인');
   if (verdict.eventKind !== 'restaurant_trial' && verdict.rewardKind === 'fan_item') rejects.push('사인/포토카드');
@@ -92,12 +93,10 @@ export function decide(event: EventRow, verdict: Verdict, now: Date, minHoursLef
   const tax = taxProblem(verdict);
   if (tax) rejects.push(tax);
   for (const step of ['sns_activity', 'app_only'] as const) if (verdict.humanSteps.includes(step)) rejects.push(HUMAN_STEP_LABEL[step]);
-  if (verdict.eventKind === 'other' && !needsNaver && requiredInfo.includes('sns_account')) rejects.push(HUMAN_STEP_LABEL.sns_activity);
+  if (verdict.eventKind === 'other' && requiredInfo.includes('sns_account')) rejects.push(HUMAN_STEP_LABEL.sns_activity);
   if (expiresTooSoon(deadline, now, minHoursLeft)) rejects.push('마감이 지났거나 임박함');
   const rejectedOutright = verdict.verdict === 'reject' && verdict.rejectReasons.length === 0;
   if (rejectedOutright || rejects.length > 0) return { ...base, status: 'rejected', reason: withNote(rejects) };
-
-  if (needsNaver && !verdict.videoRequired) return { ...base, status: 'naver_wait', reason: withNote([REJECT_LABEL.naver_login]) };
 
   const work = verdict.humanSteps.map((s) => HUMAN_STEP_LABEL[s]);
   if (!confirmed) work.unshift('공식 미확인 · 전화번호만 허용');
