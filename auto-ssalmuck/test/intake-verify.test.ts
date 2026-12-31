@@ -4,7 +4,9 @@ import { intake } from '../src/collect/intake.ts';
 import { readSlackCandidates } from '../src/collect/slack-candidates.ts';
 import { nextScouts } from '../src/collect/research.ts';
 import type { Ask } from '../src/shared/ai.ts';
+import { createProbe } from '../src/shared/net.ts';
 import { CliError } from '../src/shared/process.ts';
+import { withRender } from '../src/shared/render.ts';
 import { verify } from '../src/verify/index.ts';
 import type { Verdict } from '../src/types.ts';
 import { candidate, harness, IDS, verdict } from './helpers.ts';
@@ -87,6 +89,7 @@ test('조건을 모두 채운 이벤트만 통과한다', async () => {
   assert.equal(await judged({ humanSteps: ['sns_activity'] }), 'rejected');
   assert.equal(await judged({ humanSteps: ['sns_activity'], rejectReasons: ['naver_login'] }), 'rejected');
   assert.equal(await judged({ rejectReasons: ['out_of_area'] }), 'rejected');
+  assert.equal(await judged({ verdict: 'reject', rejectReasons: ['prior_activity'] }), 'rejected');
   assert.equal(await judged({ verdict: 'human', rewardKind: 'cash', prize: '좌담회 참석 사례비 80,000원', rejectReasons: ['attendance_required'] }), 'rejected');
   assert.equal(await judged({ verdict: 'reject', rejectReasons: ['naver_login'] }), 'rejected');
   assert.equal(await judged({}, { loginProvider: '네이버' }), 'rejected');
@@ -197,6 +200,37 @@ test('공식 공지가 연결한 외부 폼만 인정하고 다른 폼은 전화
     assert.equal(event.official_source, linked === 'expected' ? officialSource : null);
   }
   assert.equal(await judged({ officialSource: entryUrl, entryUrl }), 'rejected');
+});
+
+test('공식 공지나 연결한 신청서의 브라우저 이동은 공식 판정이나 전화번호 예외로 통과하지 못한다', async () => {
+  const officialSource = 'https://brand.example/notice';
+  const entryUrl = 'https://tally.so/r/original';
+  const read = createProbe(async () => ({ status: 200, location: null, body: '<div></div>' }));
+  for (const moved of [officialSource, entryUrl, null]) {
+    const h = harness(answering(verdict({ officialSource, entryUrl, requiredInfo: ['phone'] })));
+    h.ctx.readPage = withRender(read, async (url) => ({
+      finalUrl: url === moved ? `${url}/other` : url,
+      status: 200,
+      body: url === officialSource ? `<a href="${entryUrl}">응모하기</a>` : '<input name="phone">',
+    }));
+    await intake(h.ctx, 'codex', [candidate({ officialUrl: moved === officialSource ? entryUrl : officialSource, requiredInfo: ['phone'] })]);
+    await verify(h.ctx, 1);
+    const event = h.store.get('EVT-000001');
+    assert.equal(event.status, moved ? 'rejected' : 'approved');
+    assert.equal(event.official_source, moved ? null : officialSource);
+  }
+});
+
+test('같은 사이트의 공식 응모라도 브라우저 오류 화면으로는 승인하지 않는다', async () => {
+  const officialSource = 'https://brand.example/notice';
+  const h = harness(answering(verdict({ officialSource, entryUrl: officialSource })));
+  const read = createProbe(async () => ({ status: 200, location: null, body: '<div></div>' }));
+  h.ctx.readPage = withRender(read, async (finalUrl) => ({ finalUrl, status: 0, body: '연결 실패 '.repeat(100) }));
+  await intake(h.ctx, 'codex', [candidate({ officialUrl: officialSource })]);
+  await verify(h.ctx, 1);
+  const event = h.store.get('EVT-000001');
+  assert.equal(event.status, 'rejected');
+  assert.equal(event.official_source, null);
 });
 
 test('같은 신청서는 주소 꼬리와 안내 페이지가 달라도 한 번만 전달한다', async () => {

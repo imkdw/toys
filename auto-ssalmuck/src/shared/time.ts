@@ -3,6 +3,7 @@ const KST_OFFSET = 9 * HOUR;
 
 export const hours = (n: number): number => n * HOUR;
 export const days = (n: number): number => n * 24 * HOUR;
+export const UNDATED_EVENT_WINDOW = days(7);
 
 export function kstDate(date: Date): string {
   return new Date(date.getTime() + KST_OFFSET).toISOString().slice(0, 10);

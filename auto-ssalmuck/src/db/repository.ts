@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { kstDate, kstDayStart } from '../shared/time.ts';
-import { canonicalize, formKey } from '../shared/url.ts';
+import { days, kstDate, kstDayStart, UNDATED_EVENT_WINDOW } from '../shared/time.ts';
+import { canonicalize, formConflict, formKey } from '../shared/url.ts';
 import { watchUrl } from '../shared/youtube.ts';
 import type { EventRow, InfoField, Status, Worker } from '../types.ts';
 import { Learning } from './learning.ts';
 import { Surveys } from './surveys.ts';
+import { Wins } from './wins.ts';
 
 const ALLOWED: Record<Status, readonly Status[]> = {
   found: ['rejected', 'approved', 'needs_human', 'naver_wait'],
@@ -27,6 +28,7 @@ const ALLOWED: Record<Status, readonly Status[]> = {
 
 export class InvalidTransitionError extends Error {}
 
+const EXPRESS = '긴급 게시';
 export const SOURCE_REVIEW = '공식 공지 재탐색';
 export const MISSING_SOURCE = '공식 출처 미확인으로 개인정보 입력 제한';
 
@@ -79,6 +81,7 @@ export class Store {
   readonly db: DatabaseSync;
   readonly learning: Learning;
   readonly surveys: Surveys;
+  readonly wins: Wins;
   private readonly now: () => Date;
 
   constructor(path: string, now: () => Date = () => new Date()) {
@@ -87,13 +90,20 @@ export class Store {
     this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     this.learning = new Learning(this.db, now);
     this.surveys = new Surveys(this.db, now);
+    this.wins = new Wins(this.db, now);
     this.db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
-    const columns = this.all<{ name: string }>('PRAGMA table_info(events)');
-    if (!columns.some((c) => c.name === 'video_required')) this.db.exec('ALTER TABLE events ADD COLUMN video_required INTEGER NOT NULL DEFAULT 0');
-    if (!this.all<{ name: string }>('PRAGMA table_info(feed_items)').some((c) => c.name === 'outcome')) this.db.exec('ALTER TABLE feed_items ADD COLUMN outcome TEXT');
-    for (const name of ['worker', 'official_source', 'entry_url']) {
-      if (!columns.some((c) => c.name === name)) this.db.exec(`ALTER TABLE events ADD COLUMN ${name} TEXT`);
-    }
+    this.atomic(() => {
+      const hasColumn = this.db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?');
+      for (const name of ['video_required', 'express']) {
+        if (!hasColumn.get('events', name)) this.db.exec(`ALTER TABLE events ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`);
+      }
+      for (const name of ['worker', 'official_source', 'entry_url']) {
+        if (!hasColumn.get('events', name)) this.db.exec(`ALTER TABLE events ADD COLUMN ${name} TEXT`);
+      }
+      if (!hasColumn.get('feed_items', 'outcome')) this.db.exec('ALTER TABLE feed_items ADD COLUMN outcome TEXT');
+      if (!hasColumn.get('win_checks', 'method')) this.db.exec("ALTER TABLE win_checks ADD COLUMN method TEXT NOT NULL DEFAULT 'unknown'");
+      if (!hasColumn.get('win_checks', 'reply_checked_at')) this.db.exec('ALTER TABLE win_checks ADD COLUMN reply_checked_at TEXT');
+    });
     if (!this.getMeta('links_indexed')) this.atomic(() => {
       const rows = this.db.prepare('SELECT id, canonical_url, entry_url FROM events').iterate();
       const insert = this.db.prepare('INSERT OR REPLACE INTO event_links (event_id, role, link_key) VALUES (?, ?, ?)');
@@ -158,20 +168,21 @@ export class Store {
   }
 
   add(event: NewEvent): { id: string; created: boolean } {
-    const print = fingerprint(event.organizer, event.title, event.deadline);
     return this.atomic(() => {
       const at = this.stamp();
       const existing = this.all<{ id: string }>(
-        'SELECT id FROM events WHERE canonical_url = ? OR fingerprint = ? LIMIT 1', event.canonicalUrl, print,
+        'SELECT id FROM events WHERE canonical_url = ?', event.canonicalUrl,
       )[0] ?? this.matchLink(event.canonicalUrl) ?? this.openTwin(event);
       const id = existing?.id ?? this.nextId();
       if (!existing) {
+        const print = fingerprint(event.organizer, event.title, event.deadline);
+        const uniquePrint = this.db.prepare('SELECT 1 FROM events WHERE fingerprint = ?').get(print) ? `${print}:${id}` : print;
         this.db
           .prepare(
             "INSERT INTO events (id, title, organizer, canonical_url, fingerprint, prize, winner_count, deadline_at, required_info, login_provider, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'found', ?, ?)",
           )
           .run(
-            id, event.title, event.organizer, event.canonicalUrl, print, event.prize, event.winnerCount,
+            id, event.title, event.organizer, event.canonicalUrl, uniquePrint, event.prize, event.winnerCount,
             event.deadline?.toISOString() ?? null, JSON.stringify(event.requiredInfo), event.loginProvider, at, at,
           );
         this.indexLink(id, 'canonical', event.canonicalUrl);
@@ -197,7 +208,7 @@ export class Store {
       `SELECT e.id FROM event_links l JOIN events e ON e.id = l.event_id
        WHERE l.link_key = ? AND e.id <> ?
          AND ((? AND l.role = 'canonical') OR
-              (e.status NOT IN ('found','rejected') AND (e.deadline_at IS NULL OR e.deadline_at >= ?)))
+              (e.status NOT IN ('found','rejected') AND (e.deadline_at IS NULL OR e.deadline_at > ?)))
        LIMIT 1`,
       linkKey(url), exceptId ?? '', Number(!exceptId), this.stamp(),
     )[0];
@@ -220,16 +231,30 @@ export class Store {
     });
   }
 
+  twinCandidates(deadline: Date | null, statuses?: readonly Status[]) {
+    const now = this.now();
+    if (deadline && deadline <= now) return [];
+    const recent = new Date(now.getTime() - UNDATED_EVENT_WINDOW).toISOString();
+    const start = deadline && kstDayStart(deadline);
+    const range = start
+      ? '(deadline_at >= ? AND deadline_at < ? AND deadline_at > ?) OR (deadline_at IS NULL AND created_at >= ?)'
+      : 'created_at >= ? AND (deadline_at IS NULL OR deadline_at > ?)';
+    const args = start
+      ? [start.toISOString(), new Date(start.getTime() + days(1)).toISOString(), now.toISOString(), recent]
+      : [recent, now.toISOString()];
+    const filter = statuses ? `AND status IN (${statuses.map(() => '?').join(',')})` : '';
+    const query = this.db.prepare(`SELECT id, title, organizer, canonical_url, entry_url, deadline_at, prize FROM events WHERE (${range}) ${filter}`);
+    return query.iterate(...args, ...(statuses ?? [])) as Iterable<Pick<EventRow, 'id' | 'title' | 'organizer' | 'canonical_url' | 'entry_url' | 'deadline_at' | 'prize'>>;
+  }
+
   private openTwin(event: NewEvent): { id: string } | undefined {
     const title = normalize(event.title);
     const organizer = normalize(event.organizer);
     if (!title || !organizer) return undefined;
-    return this.all<{ id: string; title: string; organizer: string; deadline_at: string | null }>(
-      'SELECT id, title, organizer, deadline_at FROM events WHERE deadline_at IS NULL OR deadline_at >= ?', this.stamp(),
-    ).find((row) =>
-      normalize(row.title) === title
-      && normalize(row.organizer) === organizer
-      && (!event.deadline || !row.deadline_at || kstDate(new Date(row.deadline_at)) === kstDate(event.deadline)));
+    for (const row of this.twinCandidates(event.deadline)) {
+      if (normalize(row.title) === title && normalize(row.organizer) === organizer && !formConflict(row, { canonical_url: event.canonicalUrl })) return row;
+    }
+    return undefined;
   }
 
   introducedAt(id: string): string[] {
@@ -257,11 +282,11 @@ export class Store {
 
   transition(id: string, to: Status, reason: string | null, patch: Patch = {}): void {
     this.atomic(() => {
-      const from = this.get(id).status;
+      const { status: from, express } = this.get(id);
       if (!canTransition(from, to)) throw new InvalidTransitionError(`${id}: ${from} -> ${to}`);
       this.update(id, { ...patch, ...(reason === null ? {} : { decision_reason: reason }) });
       this.db.prepare('UPDATE events SET status = ? WHERE id = ?').run(to, id);
-      this.addHistory(id, from, to, reason);
+      this.addHistory(id, from, to, to === 'queued' && express ? EXPRESS : reason);
     });
   }
 
@@ -307,6 +332,23 @@ export class Store {
     return this.all<{ at: string | null }>(
       "SELECT MAX(created_at) AS at FROM event_history WHERE from_status = 'queued' AND to_status IN ('applied', 'failed', 'needs_human', 'skipped', 'naver_wait')",
     )[0]!.at;
+  }
+
+  answeredPerDay(): number {
+    const now = this.now().getTime();
+    const since = new Date(now - 3 * 86_400_000).toISOString();
+    const row = this.all<{ n: number; first: string | null }>(
+      "SELECT (SELECT COUNT(*) FROM event_history WHERE from_status = 'queued' AND to_status IN ('applied', 'failed', 'needs_human') AND created_at >= ?) AS n, (SELECT MIN(created_at) FROM event_history WHERE to_status = 'queued') AS first", since,
+    )[0]!;
+    const span = row.first ? Math.min(3, Math.max(1, (now - Date.parse(row.first)) / 86_400_000)) : 1;
+    return row.n / span;
+  }
+
+  expressToday(): number {
+    return this.all<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM event_history WHERE to_status = 'queued' AND created_at >= ? AND reason = ?",
+      kstDayStart(this.now()).toISOString(), EXPRESS,
+    )[0]!.n;
   }
 
   queuedBefore(at: Date): number {

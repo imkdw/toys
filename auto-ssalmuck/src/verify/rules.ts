@@ -2,7 +2,7 @@ import { MISSING_SOURCE, SOURCE_REVIEW } from '../db/repository.ts';
 import { isEventhouse, safeDestination } from './destination.ts';
 import { hours, parseDeadline } from '../shared/time.ts';
 import {
-  HUMAN_STEP_LABEL, REJECT_LABEL, UNKNOWN, type Candidate, type EventRow, type InfoField, type Verdict,
+  HUMAN_STEP_LABEL, REJECT_LABEL, UNKNOWN, type Candidate, type EventRow, type HumanStep, type InfoField, type Verdict,
 } from '../types.ts';
 
 const NAVER_ONLY_LOGIN = /^(?:네이버|naver)\s*(?:로그인|계정|아이디|id|폼|블로그|카페)?$/i;
@@ -43,6 +43,18 @@ function tier(value: number, steps: readonly (readonly [number, number])[]): num
   return steps.find(([min]) => value >= min)?.[1] ?? 0;
 }
 
+const STEP_COST: Partial<Record<HumanStep, number>> = {
+  identity_verification: 20, captcha: 15, signup: 8, opinion_writing: 5, login: 3, address: 2,
+};
+const UNOFFICIAL_COST = 5;
+const PANEL_SCORE = 45;
+
+export function worthOf(base: number, verdict: Pick<Verdict, 'humanSteps' | 'eventKind'>, confirmed: boolean): number {
+  if (verdict.eventKind === 'survey_panel') return PANEL_SCORE;
+  const cost = [...new Set(verdict.humanSteps)].reduce((sum, step) => sum + (STEP_COST[step] ?? 0), 0);
+  return Math.max(0, base - cost - (confirmed ? 0 : UNOFFICIAL_COST));
+}
+
 export function scoreOf(input: {
   winnerCount: number | null;
   fieldCount: number;
@@ -69,7 +81,7 @@ export function decide(event: EventRow, verdict: Verdict, now: Date, minHoursLef
     winnerCount,
     requiredInfo,
     videoRequired: verdict.videoRequired || verdict.videoPlace !== 'none',
-    score: scoreOf({ winnerCount, fieldCount: requiredInfo.length, prizeValueWon: verdict.prizeValueWon, deadline, now }),
+    score: worthOf(scoreOf({ winnerCount, fieldCount: requiredInfo.length, prizeValueWon: verdict.prizeValueWon, deadline, now }), verdict, confirmed),
   };
   const note = verdict.reason.replace(/\s+/g, ' ').trim().slice(0, 200);
   const withNote = (labels: string[]): string => [...new Set(labels), ...(note ? [note] : [])].join(' / ');

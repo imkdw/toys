@@ -78,6 +78,17 @@ test('영상 종류와 추적 링크가 달라도 한 번만 받고 다른 회�
   assert.ok(h.store.byStatus('found').some((event) => event.canonical_url === 'https://www.youtube.com/watch?v=abcdefghijk'));
 });
 
+test('수집 시 제목과 주최사가 같아도 다른 신청서와 오래된 마감 미상 행사를 구분한다', async () => {
+  const h = harness();
+  const forms = ['a', 'b', 'a?share=1'].map((key) => candidate({ officialUrl: `https://form.naver.com/response/${key}` }));
+  assert.deepEqual(await intake(h.ctx, 'feed', forms), { added: 2, duplicate: 1, rejected: 0 });
+  const undated = candidate({ title: '구독자 설문', deadline: null });
+  await intake(h.ctx, 'feed', [undated]);
+  h.advance(hours(24 * 8));
+  const result = await intake(h.ctx, 'feed', [{ ...undated, officialUrl: 'https://example.com/new' }]);
+  assert.deepEqual(result, { added: 1, duplicate: 0, rejected: 0 });
+});
+
 test('기존 DB의 응모 주소도 재시작 시 중복 검사에 포함한다', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ssalmuck-links-'));
   const path = join(dir, 'events.db');
@@ -120,6 +131,7 @@ test('실제 게시 직전 잔여 시간이 처리 주기 이하로 줄면 다�
   const h = harness();
   h.ctx.settings.minHoursLeft = 3;
   const [first, late, next] = [1, 2, 3].map((n) => seed(h, n));
+  for (const id of [first, late, next]) h.store.update(id!, { score: 1 });
   h.store.update(first!, { deadline_at: new Date(+h.ctx.now() + hours(3.25)).toISOString() });
   h.store.update(late!, { deadline_at: new Date(+h.ctx.now() + hours(3.5)).toISOString() });
   const post = h.slack.post.bind(h.slack);

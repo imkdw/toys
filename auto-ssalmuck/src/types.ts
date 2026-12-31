@@ -63,7 +63,7 @@ export const HUMAN_STEP_LABEL: Record<HumanStep, string> = {
 export const REJECT_REASONS = [
   'impersonation', 'sensitive_info', 'forced_app_install', 'automation_prohibited', 'unclear_prize_or_organizer', 'expired',
   'purchase_required', 'daily_attendance', 'page_unavailable',
-  'naver_login', 'extra_cost', 'out_of_area', 'ineligible', 'attendance_required', 'judged_entry', 'report_reward', 'in_game', 'business_only',
+  'naver_login', 'extra_cost', 'out_of_area', 'ineligible', 'attendance_required', 'judged_entry', 'report_reward', 'in_game', 'business_only', 'prior_activity',
 ] as const;
 export type RejectReason = (typeof REJECT_REASONS)[number];
 
@@ -86,6 +86,7 @@ export const REJECT_LABEL: Record<RejectReason, string> = {
   report_reward: '신고/제보 포상금',
   in_game: '게임 안에서만 참여',
   business_only: '기업/사업자 대상 영업',
+  prior_activity: '사전 활동 필요',
 };
 
 export const verdictSchema = z.object({
@@ -151,6 +152,7 @@ export interface EventRow {
   official_source: string | null;
   entry_url: string | null;
   video_required: number;
+  express: number;
   attempt: number;
   verify_attempts: number;
   worker: Worker | null;

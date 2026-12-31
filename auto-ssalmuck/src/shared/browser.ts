@@ -3,13 +3,16 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { openGate } from './gate.ts';
 
 const NAVER_ONLY = ['127.0.0.1', '*.naver.com', '*.pstatic.net', '*.naver.net'];
 const PRIVATE_URLS = ['localhost', '127.*', '10.*', '192.168.*', '169.254.*', '172.16.*', '[::1]'].map((host) => `*://${host}*`);
 
 export type Reach = 'naver' | 'web';
 
-export const BROWSER_DATA = join(homedir(), 'snap', 'chromium', 'common');
+const MAC = process.platform === 'darwin';
+
+export const BROWSER_DATA = MAC ? join(homedir(), 'Library', 'Caches', 'auto-ssalmuck') : join(homedir(), 'snap', 'chromium', 'common');
 
 interface Cookie {
   name: string;
@@ -26,7 +29,17 @@ interface Reply {
   id?: number;
   method?: string;
   params?: { message?: string };
-  result?: { result?: { value?: unknown }; data?: string; cookies?: Cookie[]; root?: { nodeId: number }; nodeId?: number };
+  result?: {
+    result?: { value?: unknown };
+    frameId?: string;
+    errorText?: string;
+    isDownload?: boolean;
+    executionContextId?: number;
+    data?: string;
+    cookies?: Cookie[];
+    root?: { nodeId: number };
+    nodeId?: number;
+  };
 }
 
 export class Tab {
@@ -131,11 +144,13 @@ export async function openBrowser(chromium: string, profile: string, reach: Reac
   await mkdir(profile, { recursive: true, mode: 0o700 });
   const portFile = join(profile, 'DevToolsActivePort');
   await rm(portFile, { force: true });
+  const gate = reach === 'web' ? await openGate() : null;
   const browser = spawn(
     chromium,
     [
-      '--headless=new', '--disable-gpu', '--no-first-run', '--lang=ko-KR', '--window-size=1200,1600', `--user-data-dir=${profile}`, '--remote-debugging-port=0',
-      ...(reach === 'naver' ? [`--host-resolver-rules=${['MAP * ~NOTFOUND', ...NAVER_ONLY.map((h) => `EXCLUDE ${h}`)].join(' , ')}`] : ['--disable-popup-blocking']), 'about:blank',
+      '--headless=new', '--disable-gpu', ...(MAC ? ['--use-mock-keychain', '--disable-background-networking', '--mute-audio'] : []), '--no-first-run', '--lang=ko-KR', '--window-size=1200,1600', `--user-data-dir=${profile}`, '--remote-debugging-port=0',
+      ...(reach === 'naver' ? [`--host-resolver-rules=${['MAP * ~NOTFOUND', ...NAVER_ONLY.map((h) => `EXCLUDE ${h}`)].join(' , ')}`] : ['--disable-popup-blocking']),
+      ...(gate ? [`--proxy-server=http://127.0.0.1:${gate.port}`, '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'] : []), 'about:blank',
     ],
     {
       cwd: homedir(), detached: true, stdio: 'ignore',
@@ -146,6 +161,7 @@ export async function openBrowser(chromium: string, profile: string, reach: Reac
   browser.on('error', () => (exited = true));
   browser.on('exit', () => (exited = true));
   const kill = (): void => {
+    gate?.close();
     if (!browser.pid) return;
     try {
       process.kill(-browser.pid, 'SIGKILL');

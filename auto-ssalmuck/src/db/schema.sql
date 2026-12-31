@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS events (
   official_source TEXT,
   entry_url TEXT,
   video_required INTEGER NOT NULL DEFAULT 0,
+  express INTEGER NOT NULL DEFAULT 0,
   attempt INTEGER NOT NULL DEFAULT 1,
   verify_attempts INTEGER NOT NULL DEFAULT 0,
   worker TEXT,
@@ -28,6 +29,8 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE INDEX IF NOT EXISTS events_status ON events(status);
+CREATE INDEX IF NOT EXISTS events_deadline_status_created ON events(deadline_at, status, created_at);
+CREATE INDEX IF NOT EXISTS events_created ON events(created_at);
 
 CREATE TABLE IF NOT EXISTS event_links (
   event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
@@ -100,6 +103,7 @@ CREATE TABLE IF NOT EXISTS youtube_channel_videos (
 CREATE INDEX IF NOT EXISTS youtube_channel_videos_channel ON youtube_channel_videos(channel_id);
 
 CREATE INDEX IF NOT EXISTS event_history_rechecks ON event_history(event_id) WHERE from_status = 'rejected';
+CREATE INDEX IF NOT EXISTS event_history_queued ON event_history(created_at, reason) WHERE to_status = 'queued';
 
 CREATE TABLE IF NOT EXISTS searches (
   channel TEXT NOT NULL,
@@ -154,4 +158,15 @@ CREATE TABLE IF NOT EXISTS survey_answers (
   outcome TEXT NOT NULL,
   note TEXT,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS win_checks (
+  event_id TEXT PRIMARY KEY REFERENCES events(id),
+  state TEXT NOT NULL,
+  announce_at TEXT,
+  method TEXT NOT NULL DEFAULT 'unknown',
+  reply_checked_at TEXT,
+  tries INTEGER NOT NULL DEFAULT 0,
+  next_at TEXT,
+  updated_at TEXT NOT NULL
 );

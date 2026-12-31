@@ -11,7 +11,7 @@
   "verifyConcurrency": 8,
   "maxVerifyAttempts": 3,
   "unknownAfterHours": 168,
-  "replyLookbackDays": 45,
+  "replyLookbackDays": 90,
   "talkCallsPerDay": 40,
   "claudeModel": "sonnet",
   "codexModels": {
@@ -24,6 +24,10 @@
     "convert": { "model": "gpt-6-luna", "effort": "medium" }
   },
   "maxOutstanding": 5000,
+  "minOutstanding": 30,
+  "expressScore": 60,
+  "expressPerDay": 10,
+  "winChecksPerRun": 60,
   "scoutsPerRun": 40,
   "scoutConcurrency": 10,
   "eventsPerScout": 30,

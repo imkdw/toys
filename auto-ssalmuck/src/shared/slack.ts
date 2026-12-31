@@ -23,6 +23,7 @@ export interface Slack {
   post(channel: string, text: string, as?: Speaker, threadTs?: string): Promise<string>;
   history(channel: string, oldest: string): Promise<SlackMessage[]>;
   replies(channel: string, ts: string): Promise<SlackMessage[]>;
+  permalink(channel: string, ts: string): Promise<string | null>;
 }
 
 export class SlackApiError extends Error {
@@ -103,6 +104,7 @@ export function createSlack(token: string, fetchImpl: typeof fetch = fetch, wait
     },
     history: (channel, oldest) => pages('conversations.history', { channel, oldest }),
     replies: (channel, ts) => pages('conversations.replies', { channel, ts }),
+    permalink: async (channel, ts) => (await call<{ permalink?: string }>('chat.getPermalink', { channel, message_ts: ts }, false)).permalink ?? null,
   };
 }
 

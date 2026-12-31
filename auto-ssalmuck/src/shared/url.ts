@@ -27,6 +27,19 @@ export function formKey(input: string): string | null {
   return url.hostname === 'form.naver.com' && naver ? `naver:${naver[1]}` : null;
 }
 
+type FormLinks = { canonical_url: string; entry_url?: string | null };
+
+export function formConflict(a: FormLinks, b: FormLinks): boolean {
+  let known: string | null = null;
+  for (const url of [a.canonical_url, a.entry_url, b.canonical_url, b.entry_url]) {
+    if (!url) continue;
+    const key = formKey(url);
+    if (known && key && key !== known) return true;
+    known ??= key;
+  }
+  return false;
+}
+
 export function chooseCanonical(original: string, final: string): string {
   const from = new URL(original);
   const to = new URL(final);

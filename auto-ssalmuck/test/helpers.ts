@@ -66,6 +66,10 @@ export class FakeSlack implements Slack {
     return this.messages(channel).filter((m) => m.ts > oldest);
   }
 
+  async permalink(channel: string, ts: string): Promise<string | null> {
+    return `https://slack.test/${channel}/${ts}`;
+  }
+
   async replies(channel: string, ts: string): Promise<SlackMessage[]> {
     return [...this.messages(channel).filter((m) => m.ts === ts), ...(this.threads.get(ts) ?? [])];
   }
@@ -89,7 +93,7 @@ export function harness(ask: Ask = async () => { throw new Error('AI 호출 안 
     readPage: async (url) => ({ kind: 'open', finalUrl: url }),
     settings: {
       ...loadSettings(),
-      dailyLimit: 5, rampUpDays: 3, rampUpLimit: 2, queuePerRun: 3, maxOutstanding: 20, verifyConcurrency: 3, unknownAfterHours: 24,
+      dailyLimit: 5, rampUpDays: 3, rampUpLimit: 2, queuePerRun: 3, maxOutstanding: 20, minOutstanding: 1_000, verifyConcurrency: 3, unknownAfterHours: 24,
     },
     ids: IDS,
     pickleEnabled: true,

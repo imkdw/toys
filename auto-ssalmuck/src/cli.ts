@@ -26,8 +26,8 @@ const ALERTED_EXIT = 3;
 
 const HOST_GAP_MS = 700;
 const USAGE = `사용법: node src/cli.ts <명령> [--dry-run]
-  run gather|process|naver|learn|night|talk
-  muse | scan | search | collect | learn | radar | share | verify | publish | surveys | drain | sync | health | report | inventory | talk | meet
+  run gather|process|naver|learn|night|talk|wins
+  muse | scan | search | collect | learn | radar | share | verify | publish | surveys | drain | sync | health | report | inventory | talk | meet | wins
   pause | resume
   naver | naver-login | profile
   status | export
@@ -110,7 +110,7 @@ async function main(): Promise<number> {
     const ctx: Context = {
       store,
       slack: dryRun ? previewSlack(slack) : slack,
-      ask: withFallback(createAsk({ ...config.settings, env: process.env }), store, () => new Date(), log),
+      ask: withFallback(createAsk({ ...config.settings, env: process.env }), store, () => new Date(), log, config.engines),
       probe: careful(paced(createProbe())),
       readPage: careful(paced(withRender(createProbe(visitAndRead), config.chromium ? createRender(config.chromium) : null))),
       settings: config.settings,

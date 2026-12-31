@@ -1,0 +1,10 @@
+[Unit]
+Description=이벤트 자동 응모 wins 예약
+
+[Timer]
+OnCalendar=*-*-* 09:20:00 Asia/Seoul
+Persistent=true
+Unit=auto-ssalmuck@wins.service
+
+[Install]
+WantedBy=timers.target

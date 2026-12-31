@@ -86,13 +86,13 @@ function fromWorker(ctx: Context, message: SlackMessage): boolean {
   return message.user === ctx.ids.owner && [parseResult, parseSurvey, parseHandoff, parseReply].some((parse) => parse(message.text ?? '') !== null);
 }
 
-async function syncEvent(ctx: Context, event: EventRow, requests: Map<string, SlackMessage>, posted: SlackMessage[]): Promise<void> {
+async function syncEvent(ctx: Context, event: EventRow, requests: Map<string, SlackMessage>, posted: SlackMessage[], readOldThread = false): Promise<void> {
   const seen = event.last_reply_ts ?? '0';
   const replies = posted.filter(
     (m) => event.queue_ts && m.ts > event.queue_ts && m.ts > seen && parseResult(m.text ?? '')?.id === event.id,
   );
   const ts = event.queue_ts;
-  if (ts && (requests.get(ts)?.latest_reply ?? '0') > seen) {
+  if (ts && (readOldThread || (requests.get(ts)?.latest_reply ?? '0') > seen)) {
     const thread = await ctx.slack.replies(channelOf(ctx, event), ts);
     replies.push(...thread.filter((m) => m.ts !== ts && m.ts > seen));
   }
@@ -157,6 +157,16 @@ export async function sync(ctx: Context): Promise<void> {
     } catch (err) {
       failed = true;
       reportProblem(ctx, `${event.id} 답글 읽기 실패`, err);
+    }
+  }
+  for (const id of ctx.store.wins.oldThreads(since)) {
+    const event = ctx.store.get(id);
+    ctx.store.wins.markThreadChecked(id);
+    if (!channelOf(ctx, event)) continue;
+    try {
+      await syncEvent(ctx, event, requests, [], true);
+    } catch (err) {
+      reportProblem(ctx, `${id} 당첨 답글 읽기 실패`, err);
     }
   }
   syncHandoffs(ctx, posted);

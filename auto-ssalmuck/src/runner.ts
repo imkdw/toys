@@ -14,6 +14,7 @@ import { health } from './report/health.ts';
 import { postInventory } from './report/inventory.ts';
 import { meet, talk } from './talk/index.ts';
 import { verify } from './verify/index.ts';
+import { wins } from './wins/index.ts';
 
 const DRAIN_BATCH = 16;
 
@@ -29,7 +30,7 @@ async function drain(ctx: Context): Promise<void> {
 const verifyAll = async (ctx: Context): Promise<void> => void (await verify(ctx, ctx.settings.verifyPerRun));
 
 const STEPS = {
-  sync, muse: collectMuse, scan, search, collect, learn, radar, share, naver, verify: verifyAll, publish, surveys: requestSurveys, drain, health, report, inventory: postInventory, talk, meet,
+  sync, muse: collectMuse, scan, search, collect, learn, radar, share, naver, verify: verifyAll, publish, surveys: requestSurveys, drain, health, report, inventory: postInventory, talk, meet, wins,
 };
 export type Step = keyof typeof STEPS;
 
@@ -40,6 +41,7 @@ export const ROUTINES: Record<string, readonly Step[]> = {
   night: ['report', 'inventory', 'meet'],
   talk: ['talk'],
   naver: ['naver', 'health'],
+  wins: ['wins'],
 };
 
 const STEP_LABEL: Record<Step, string> = {
@@ -61,6 +63,7 @@ const STEP_LABEL: Record<Step, string> = {
   talk: '대화',
   naver: '네이버 신청',
   meet: '저녁 회의',
+  wins: '당첨 확인',
 };
 
 const LANES: Record<string, string> = {
@@ -68,6 +71,7 @@ const LANES: Record<string, string> = {
   process: 'process', sync: 'process', verify: 'process', publish: 'process', surveys: 'process', drain: 'process', health: 'process',
   learn: 'learn', radar: 'learn', share: 'learn',
   naver: 'naver', 'naver-login': 'naver',
+  wins: 'wins',
 };
 
 export const laneOf = (command: string): string => LANES[command] ?? 'talk';

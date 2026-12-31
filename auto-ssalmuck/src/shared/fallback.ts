@@ -1,7 +1,7 @@
 import type { Ask, Question } from './ai.ts';
 import { CliError } from './process.ts';
 
-type Engine = Question<unknown>['engine'];
+export type Engine = Question<unknown>['engine'];
 
 export interface RestStore {
   getMeta(key: string): string | null;
@@ -13,10 +13,11 @@ export const restKey = (engine: Engine): string => `rest_until:${engine}`;
 
 export const isExhausted = (err: unknown): boolean => err instanceof CliError && (err.kind === 'quota' || err.kind === 'auth');
 
-export function withFallback(ask: Ask, store: RestStore, now: () => Date, log: (message: string) => void): Ask {
+export function withFallback(ask: Ask, store: RestStore, now: () => Date, log: (message: string) => void, enabled: readonly Engine[] = ['codex', 'claude']): Ask {
   const isResting = (engine: Engine): boolean => Number(store.getMeta(restKey(engine)) ?? 0) > now().getTime();
   return async (question) => {
-    const order: Engine[] = question.engine === 'codex' ? ['codex', 'claude'] : ['claude', 'codex'];
+    const preferred: Engine[] = question.engine === 'codex' ? ['codex', 'claude'] : ['claude', 'codex'];
+    const order = preferred.filter((engine) => enabled.includes(engine));
     let crash: CliError | null = null;
     for (const engine of order) {
       if (isResting(engine)) continue;

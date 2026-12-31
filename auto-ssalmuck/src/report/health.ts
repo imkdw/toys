@@ -26,6 +26,7 @@ const EXPECTED_RUNS = [
   { command: 'gather', label: '후보 수집', limitHours: 3 },
   { command: 'learn', label: '자기개선', limitHours: 9 },
   { command: 'night', label: '일일 보고', limitHours: 27 },
+  { command: 'wins', label: '당첨 확인', limitHours: 27 },
 ];
 
 const olderThan = (at: string | null, now: number, limitMs: number): at is string => at !== null && now - Date.parse(at) > limitMs;

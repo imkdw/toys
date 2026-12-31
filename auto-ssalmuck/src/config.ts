@@ -50,6 +50,10 @@ const settingsSchema = z.object({
   talkCallsPerDay: z.number().int().min(0),
   codexModels: z.record(z.enum(TASKS), z.object({ model: z.string().min(1), effort: z.enum(['low', 'medium', 'high']) })),
   maxOutstanding: z.number().int().min(1),
+  minOutstanding: z.number().int().min(1),
+  expressScore: z.number().int().min(0),
+  expressPerDay: z.number().int().min(0),
+  winChecksPerRun: z.number().int().min(1),
   scoutsPerRun: z.number().int().min(1),
   scoutConcurrency: z.number().int().min(1),
   eventsPerScout: z.number().int().min(1),
@@ -79,6 +83,7 @@ const envSchema = z.object({
   PICKLE_APP_ID: slackId('A'),
   PICKLE_ENABLED: z.enum(['true', 'false']).default('false'),
   CHROMIUM_BIN: z.string().default(''),
+  AI_ENGINES: z.enum(['both', 'codex', 'claude']).default('both'),
 });
 
 export interface SlackIds {
@@ -104,6 +109,7 @@ export interface Config {
   ids: SlackIds;
   pickleEnabled: boolean;
   chromium: string;
+  engines: ('codex' | 'claude')[];
 }
 
 export function loadSettings(): Settings {
@@ -126,6 +132,7 @@ export function loadConfig(): Config {
     slackToken: env.SLACK_BOT_TOKEN,
     pickleEnabled: env.PICKLE_ENABLED === 'true',
     chromium: env.CHROMIUM_BIN,
+    engines: env.AI_ENGINES === 'both' ? ['codex', 'claude'] : [env.AI_ENGINES],
     ids: {
       candidates: env.CHANNEL_CANDIDATES,
       queue: env.CHANNEL_QUEUE,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createProbe, guardedLookup, isPublicAddress, type Visit } from '../src/shared/net.ts';
-import { canonicalize, chooseCanonical } from '../src/shared/url.ts';
+import { canonicalize, chooseCanonical, formConflict } from '../src/shared/url.ts';
 
 test('추적 쿼리는 지우고 이벤트 번호는 남긴다', () => {
   assert.equal(
@@ -10,6 +10,14 @@ test('추적 쿼리는 지우고 이벤트 번호는 남긴다', () => {
   );
   assert.notEqual(canonicalize('https://a.com/e?no=1'), canonicalize('https://a.com/e?no=2'));
   assert.equal(canonicalize('https://a.com/#/event/3'), 'https://a.com/#/event/3');
+});
+
+test('안내 주소와 응모 주소에서 직접 확인한 폼 번호만 비교한다', () => {
+  const form = { canonical_url: 'https://docs.google.com/forms/d/e/aaa/viewform', entry_url: 'https://example.com/notice' };
+  const other = { canonical_url: 'https://example.com/event', entry_url: 'https://docs.google.com/forms/d/e/bbb/viewform' };
+  assert.equal(formConflict(form, other), true);
+  assert.equal(formConflict(form, { ...other, entry_url: 'https://docs.google.com/forms/u/0/d/e/aaa/viewform?usp=header' }), false);
+  assert.equal(formConflict(form, { canonical_url: 'https://example.com/notice/2' }), false);
 });
 
 test('로그인이나 첫 화면으로 튕기면 원래 주소를 쓴다', () => {

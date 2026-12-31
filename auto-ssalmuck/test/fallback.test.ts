@@ -48,3 +48,16 @@ test('실행이 깨진 AI 는 쉬게 하지 않고 그 건만 다른 AI 에 넘�
   failing.set('claude', 'exit');
   await assert.rejects(ask(question), /codex: 비정상 종료/);
 });
+
+test('쓰지 않기로 한 AI 는 부르지 않고 쉬는 것으로 기록하지도 않는다', async () => {
+  const h = harness();
+  const calls: string[] = [];
+  const raw: Ask = async (q) => {
+    calls.push(q.engine);
+    return q.schema.parse('ok');
+  };
+  const ask = withFallback(raw, h.store, h.ctx.now, () => undefined, ['codex']);
+  await ask({ engine: 'claude', task: 'verify', prompt: '', schema: z.string(), web: false, timeoutMs: 1 });
+  assert.deepEqual(calls, ['codex']);
+  assert.equal(h.store.getMeta('rest_until:claude'), null);
+});
